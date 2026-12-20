@@ -29,7 +29,11 @@ export function composePageText(fields: PageTextFields): string {
   add('og:description', fields.ogDescription)
   const body = collapse(fields.body).slice(0, MAX_PAGE_TEXT_LENGTH)
   if (body) lines.push(`Body text: ${body}`)
-  return lines.join('\n').slice(0, MAX_PAGE_TEXT_LENGTH).trim()
+  return clipText(lines.join('\n'), MAX_PAGE_TEXT_LENGTH)
+}
+
+export function clipText(value: string, limit: number): string {
+  return value.slice(0, limit).replace(/[\uD800-\uDBFF]$/, '').trim()
 }
 
 function collapse(value: string): string {
