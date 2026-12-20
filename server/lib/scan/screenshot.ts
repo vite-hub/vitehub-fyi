@@ -1,6 +1,8 @@
 import { blob } from 'vite-hub/blob'
 import { useBrowser } from 'vite-hub/browser'
 import { config } from '../config.ts'
+import type { Db } from '../db/client.ts'
+import { db } from '../db/vitehub.ts'
 import { log } from '../log.ts'
 import { claimBudget, releaseBudget } from '../store.ts'
 import { analyseImageDetailed, type VisionResult } from '../vision/vision.ts'
@@ -36,17 +38,19 @@ const DAY_MS = 24 * 60 * 60 * 1000
  */
 async function claimVision(submitted: boolean): Promise<() => Promise<void>> {
   const now = Date.now()
-  if (submitted && !await claimBudget('vision-submit', config.maxSubmitVisionPerDay, DAY_MS, now)) {
-    throw new Error('vision: the submit share of today\'s budget is spent')
-  }
-  if (!await claimBudget('vision', config.maxVisionPerDay, DAY_MS, now)) {
-    if (submitted) await releaseBudget('vision-submit', DAY_MS, now)
-    throw new Error('vision: today\'s budget is spent')
-  }
-  return async () => {
-    await releaseBudget('vision', DAY_MS, now)
-    if (submitted) await releaseBudget('vision-submit', DAY_MS, now)
-  }
+  const update = (run: (tx: Db) => Promise<void>) => submitted ? db.transaction(run) : run(db)
+  await update(async (tx) => {
+    if (submitted && !await claimBudget('vision-submit', config.maxSubmitVisionPerDay, DAY_MS, now, tx)) {
+      throw new Error('vision: the submit share of today\'s budget is spent')
+    }
+    if (!await claimBudget('vision', config.maxVisionPerDay, DAY_MS, now, tx)) {
+      throw new Error('vision: today\'s budget is spent')
+    }
+  })
+  return () => update(async (tx) => {
+    if (submitted) await releaseBudget('vision-submit', DAY_MS, now, tx)
+    await releaseBudget('vision', DAY_MS, now, tx)
+  })
 }
 
 /**
