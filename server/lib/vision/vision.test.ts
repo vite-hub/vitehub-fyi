@@ -81,6 +81,12 @@ test('normaliseAltText caps the result at 300 characters', () => {
   assert.equal(result.endsWith(' '), false)
 })
 
+test('normaliseAltText keeps an emoji only when it fits in full', () => {
+  const prefix = 'a'.repeat(298)
+  assert.equal(normaliseAltText(prefix + '🌍!'), prefix + '🌍')
+  assert.equal(normaliseAltText(prefix + 'b🌍'), prefix + 'b')
+})
+
 test('normaliseAltText strips screenshot and open graph framing', () => {
   assert.equal(
     normaliseAltText('Screenshot of a pricing page with three plan cards.'),
@@ -107,6 +113,11 @@ test('normalisePageText collapses whitespace, strips control characters and caps
   assert.equal(normalisePageText('  Title: A\u0000 page\nBody  text '), 'Title: A page Body text')
   const long = normalisePageText('a'.repeat(MAX_PAGE_TEXT_LENGTH + 500))
   assert.equal(long.length, MAX_PAGE_TEXT_LENGTH)
+})
+
+test('normalisePageText does not send half an emoji to the model', () => {
+  const prefix = 'a'.repeat(MAX_PAGE_TEXT_LENGTH - 1)
+  assert.equal(normalisePageText(prefix + '🌍'), prefix)
 })
 
 test('analyseImageDetailed normalises the alt text it returns', async () => {

@@ -31,6 +31,11 @@ test('composePageText caps the result at the page text limit', () => {
   assert.equal(text.startsWith('Body text: word word'), true)
 })
 
+test('composePageText counts the label before clipping an emoji at the limit', () => {
+  const body = 'a'.repeat(MAX_PAGE_TEXT_LENGTH - 'Body text: '.length - 1)
+  assert.equal(composePageText({ ...EMPTY, body: body + '🌍' }), `Body text: ${body}`)
+})
+
 test('composePageText keeps the metadata when the body text is long', () => {
   const text = composePageText({
     ...EMPTY,

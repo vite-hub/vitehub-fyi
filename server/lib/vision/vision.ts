@@ -9,7 +9,7 @@ import {
 import { toStandardJsonSchema } from '@valibot/to-json-schema'
 import * as v from 'valibot'
 import { SITE_CATEGORIES, type SiteCategory } from '#shared/utils/categories'
-import { MAX_PAGE_TEXT_LENGTH } from './page-text.ts'
+import { clipText, MAX_PAGE_TEXT_LENGTH } from './page-text.ts'
 import { errorMessage } from '../errors.ts'
 import { log as rootLog } from '../log.ts'
 
@@ -199,7 +199,7 @@ export function normaliseAltText(value: string): string {
     if (!next) break
   }
   const result = stripped === collapsed ? stripped : stripped.charAt(0).toUpperCase() + stripped.slice(1)
-  return result.slice(0, MAX_ALT_TEXT_LENGTH).trim()
+  return clipText(result, MAX_ALT_TEXT_LENGTH)
 }
 
 const ALT_PREFIX = /^(?:(?:a|an|the)\s+)?(?:(?:screenshot|screen shot|screen capture|screengrab|capture|open graph image|og image|social preview image|preview image|thumbnail)\b(?:\s*[:,-]|\s+(?:of|for|showing|shows|displaying|displays|depicting|depicts|taken from|with))|(?:image|picture|photo|illustration)\b(?:\s*[:,-]|\s+(?:of|for|showing|shows|displaying|displays|depicting|depicts|taken from))|(?:web ?page|web ?site|website|site|page)\s+(?:of|for|showing|shows|displaying|displays|depicting|depicts|with)|(?:this|here)\s+(?:is|shows|depicts))\s+/i
@@ -209,7 +209,7 @@ const ALT_PREFIX = /^(?:(?:a|an|the)\s+)?(?:(?:screenshot|screen shot|screen cap
  * `MAX_PAGE_TEXT_LENGTH` characters before it reaches the model.
  */
 export function normalisePageText(value: string): string {
-  return collapseWhitespace(value).slice(0, MAX_PAGE_TEXT_LENGTH).trim()
+  return clipText(collapseWhitespace(value), MAX_PAGE_TEXT_LENGTH)
 }
 
 function collapseWhitespace(value: string): string {
