@@ -22,8 +22,8 @@ export async function claimBudget(name: string, limit: number, windowMs: number,
 }
 
 /** Gives back one use that `claimBudget` counted with the same `now`, for work that did not run. */
-export async function releaseBudget(name: string, windowMs: number, now: number): Promise<void> {
-  await db.query(
+export async function releaseBudget(name: string, windowMs: number, now: number, tx: Db = db): Promise<void> {
+  await tx.query(
     'UPDATE budgets SET used = GREATEST(used - 1, 0) WHERE name = $1 AND window_start = $2',
     [name, windowStart(windowMs, now)],
   )
