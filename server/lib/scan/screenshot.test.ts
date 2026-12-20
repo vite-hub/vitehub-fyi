@@ -39,13 +39,16 @@ test('a capture with a verdict stores the screenshot in Blob', async () => {
 test('a capture that failed before the vision model read it throws and gives its vision slot back', async () => {
   hub.setBrowser('capture', () => { throw new Error('timeout') })
   process.env.MAX_VISION_PER_DAY = '1'
+  process.env.MAX_SUBMIT_VISION_PER_DAY = '1'
   try {
     await assert.rejects(captureScreenshot('https://a.example/', 'a.example'), /timeout/)
-    await assert.rejects(captureScreenshot('https://b.example/', 'b.example'), /timeout/)
-    assert.equal(hub.browserRuns.length, 2)
+    await assert.rejects(captureScreenshot('https://b.example/', 'b.example', { submitted: true }), /timeout/)
+    await assert.rejects(captureScreenshot('https://c.example/', 'c.example', { submitted: true }), /timeout/)
+    assert.equal(hub.browserRuns.length, 3)
   }
   finally {
     delete process.env.MAX_VISION_PER_DAY
+    delete process.env.MAX_SUBMIT_VISION_PER_DAY
   }
 })
 
@@ -71,4 +74,22 @@ test('submitted scans use only their share of the vision budget, and a spent bud
   finally {
     delete process.env.MAX_SUBMIT_VISION_PER_DAY
   }
+})
+
+test('a failed vision budget write leaves the submitted scan slot available', async (t) => {
+  process.env.MAX_SUBMIT_VISION_PER_DAY = '1'
+  t.after(() => { delete process.env.MAX_SUBMIT_VISION_PER_DAY })
+  const capture = () => captureScreenshot('https://a.example/', 'a.example', { submitted: true })
+
+  await db.exec("ALTER TABLE budgets ADD CONSTRAINT block_vision CHECK (name <> 'vision')")
+  try {
+    await assert.rejects(capture(), /block_vision/)
+    assert.equal(hub.browserRuns.length, 0)
+  }
+  finally {
+    await db.exec('ALTER TABLE budgets DROP CONSTRAINT block_vision')
+  }
+
+  await capture()
+  assert.equal(hub.browserRuns.length, 1)
 })
