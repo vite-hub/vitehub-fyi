@@ -3,7 +3,7 @@ import * as v from 'valibot'
 import { config } from './config.ts'
 import { db } from './db/vitehub.ts'
 import { normaliseUrl, shouldSkipDomain } from './domains.ts'
-import { claimBudget } from './store.ts'
+import { claimBudget, releaseBudget } from './store.ts'
 
 export type SubmitResult = {
   domain: string
@@ -81,6 +81,7 @@ export function queueProject(domain: string, source: Submission['source'], publi
       RETURNING domain
     `, [domain, submittedAt, current?.submitted_at ?? null])
     if (claimed) await publish('review', { domain, submittedAt, source }, tx.queueTransaction)
+    else await releaseBudget('review', HOUR, submittedAt, tx)
     return queued
   })
 }

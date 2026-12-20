@@ -114,6 +114,25 @@ test('the Bluesky budget leaves room for the submit form', async () => {
   assert.equal(hub.jobs.length, 2)
 })
 
+test('two first submissions for the same project spend one review slot', async (t) => {
+  const now = Date.now()
+  t.mock.method(Date, 'now', () => now)
+  hub.setEnv({ MAX_DETECTS_PER_HOUR: '2' })
+  await queueProject('one.com', 'form')
+
+  // Simulate the second submission seeing no project before the first one committed.
+  const transaction = db.transaction.bind(db)
+  t.mock.method(db, 'transaction', (run: Parameters<typeof db.transaction>[0]) => transaction(async (tx) => {
+    t.mock.method(tx, 'one', async () => undefined, { times: 1 })
+    return run(tx)
+  }), { times: 1 })
+  assert.equal((await queueProject('one.com', 'form')).status, 'queued')
+  assert.equal(hub.jobs.length, 1)
+  assert.equal((await queueProject('two.com', 'form')).status, 'queued')
+  assert.equal((await queueProject('three.com', 'form')).status, 'busy')
+  assert.equal(hub.jobs.length, 2)
+})
+
 test('a failed dispatch rolls the submission and its budget back together', async () => {
   await assert.rejects(enqueue('example.com', 'form', async () => { throw new Error('unavailable') }), /unavailable/)
   assert.equal(await db.one('SELECT 1 FROM fyi_projects'), undefined)
