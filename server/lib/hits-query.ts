@@ -28,7 +28,7 @@ const PAGE_SIZE = 24
 export async function queryHits({ page, sort, q }: { page: number, sort: 'latest' | 'oldest', q: string }): Promise<HitsResponse> {
   const order = sort === 'oldest' ? 'ASC' : 'DESC'
   const where = `status = 'listed' AND (
-    strpos(lower(domain), lower($1)) > 0 OR strpos(lower(title), lower($1)) > 0
+    $1 = '' OR strpos(lower(domain), lower($1)) > 0 OR strpos(lower(title), lower($1)) > 0
   )`
   const [count, rows] = await Promise.all([
     db.one<{ total: number }>(`SELECT count(*)::int AS total FROM fyi_projects WHERE ${where}`, [q]),
