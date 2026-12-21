@@ -34,5 +34,7 @@ test('skip list catches obvious junk', () => {
   assert.equal(shouldSkipDomain('youtube.com'), true)
   assert.equal(shouldSkipDomain('www.youtube.com'), true)
   assert.equal(shouldSkipDomain('m.youtube.com'), true)
+  assert.equal(shouldSkipDomain('deep.sub.youtube.com'), true)
+  assert.equal(shouldSkipDomain('notyoutube.com'), false)
   assert.equal(shouldSkipDomain('nuxt.com'), false)
 })
