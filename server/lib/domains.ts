@@ -103,8 +103,10 @@ export function normaliseUrl(raw: string): NormalisedUrl | null {
 
 export function shouldSkipDomain(domain: string): boolean {
   if (SKIP_DOMAINS.has(domain)) return true
-  for (const skip of SKIP_DOMAINS) {
-    if (domain.endsWith(`.${skip}`)) return true
+  let dot = domain.indexOf('.')
+  while (dot !== -1) {
+    if (SKIP_DOMAINS.has(domain.slice(dot + 1))) return true
+    dot = domain.indexOf('.', dot + 1)
   }
   return false
 }

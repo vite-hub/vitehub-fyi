@@ -41,15 +41,23 @@ export function extractUrls(record: PostRecord | undefined): string[] {
   return [...urls]
 }
 
+const MENTION = /vitehub/iu
 const TAG = /(?:^|\s)#BuiltWithViteHub(?=$|[\s.,!])/iu
 // Only accept affirmative clauses, so questions and "not built with" are ignored.
 const DECLARATION = /(?:^|[.,!:;\n–—])\s*(?:(?:i|we)\s+)?(?:built|made)(?:\s+this)?\s+with\s+vitehub(?=$|[\s.,!:])/iu
+
+function rawRecordText(record: unknown): string | undefined {
+  if (typeof record !== 'object' || record === null || !('text' in record)) return undefined
+  return typeof record.text === 'string' ? record.text : undefined
+}
 
 /** One shared project per announcement. Ignore link roundups and unrelated traffic. */
 export function announcedProjects(events: readonly { commit: { operation: string, record?: unknown } }[]): Set<string> {
   const projects = new Set<string>()
   for (const { commit } of events) {
     if (commit.operation !== 'create') continue
+    const rawText = rawRecordText(commit.record)
+    if (!rawText || !MENTION.test(rawText)) continue
     const post = v.safeParse(PostRecordSchema, commit.record)
     if (!post.success || !post.output.text) continue
     const text = post.output.text.replace(URL_RE, ' ').trim()
