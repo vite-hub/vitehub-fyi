@@ -1,6 +1,15 @@
 import assert from 'node:assert/strict'
-import { test } from 'node:test'
-import { HITS_MAX_PAGE, isCanonicalHitsQuery, parseHitsPage } from './hits-query.ts'
+import { beforeEach, test } from 'node:test'
+import { setupViteHubTest } from 'vite-hub/test'
+import { db } from './db/vitehub.ts'
+import { HITS_MAX_PAGE, isCanonicalHitsQuery, parseHitsPage, queryHits } from './hits-query.ts'
+
+const hub = setupViteHubTest()
+
+beforeEach(async () => {
+  await hub.reset()
+  await db.query('DELETE FROM fyi_projects')
+})
 
 test('the hits page is a whole number from 1 to the cap', () => {
   assert.equal(parseHitsPage('3'), 3)
@@ -23,4 +32,41 @@ test('only a canonical hits query may be cached', () => {
   assert.equal(isCanonicalHitsQuery({ page: '01' }, parsed), false)
   assert.equal(isCanonicalHitsQuery({ q: 'nuxt' }, parsed), false)
   assert.equal(isCanonicalHitsQuery({ buster: '1' }, parsed), false)
+})
+
+test('queryHits paginates unfiltered and searched results including out-of-range pages', async () => {
+  for (let i = 1; i <= 3; i++) {
+    await db.query(
+      `INSERT INTO fyi_projects (domain, submitted_at, status, title) VALUES ($1, $2, 'listed', $3)`,
+      [`alpha-${i}.example`, 1000 + i, `Alpha Project ${i}`],
+    )
+  }
+  await db.query(
+    `INSERT INTO fyi_projects (domain, submitted_at, status, title) VALUES ('beta.example', 2000, 'listed', 'Beta Site')`,
+  )
+  await db.query(
+    `INSERT INTO fyi_projects (domain, submitted_at, status, title) VALUES ('hidden.example', 3000, 'rejected', 'Alpha Hidden')`,
+  )
+
+  const latest = await queryHits({ page: 1, sort: 'latest', q: '' })
+  assert.equal(latest.total, 4)
+  assert.deepEqual(latest.hits.map(h => h.domain), ['beta.example', 'alpha-3.example', 'alpha-2.example', 'alpha-1.example'])
+
+  const oldest = await queryHits({ page: 1, sort: 'oldest', q: '' })
+  assert.deepEqual(oldest.hits.map(h => h.domain), ['alpha-1.example', 'alpha-2.example', 'alpha-3.example', 'beta.example'])
+
+  const searched = await queryHits({ page: 1, sort: 'latest', q: 'ALPHA' })
+  assert.equal(searched.total, 3)
+  assert.equal(searched.pageCount, 1)
+  assert.deepEqual(searched.hits.map(h => h.domain), ['alpha-3.example', 'alpha-2.example', 'alpha-1.example'])
+
+  const pastEnd = await queryHits({ page: 2, sort: 'latest', q: 'alpha' })
+  assert.equal(pastEnd.total, 3)
+  assert.equal(pastEnd.pageCount, 1)
+  assert.deepEqual(pastEnd.hits, [])
+
+  const empty = await queryHits({ page: 1, sort: 'latest', q: 'missing' })
+  assert.equal(empty.total, 0)
+  assert.equal(empty.pageCount, 0)
+  assert.deepEqual(empty.hits, [])
 })
