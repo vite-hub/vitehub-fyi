@@ -70,3 +70,33 @@ test('queryHits paginates unfiltered and searched results including out-of-range
   assert.equal(empty.pageCount, 0)
   assert.deepEqual(empty.hits, [])
 })
+
+test('queryHits treats percent and underscore literally and maps screenshot metadata', async () => {
+  await db.query(
+    `INSERT INTO fyi_projects (domain, submitted_at, status, title, screenshot_key, alt_text)
+     VALUES ('plain.example', 1000, 'listed', 'Plain Site', NULL, NULL),
+            ('discount.example', 2000, 'listed', '50% off_sale', 'shots/discount.png', 'Discount hero')`,
+  )
+
+  const percent = await queryHits({ page: 1, sort: 'latest', q: '%' })
+  assert.deepEqual(percent.hits.map(h => h.domain), ['discount.example'])
+  assert.deepEqual(percent.hits[0]?.image, {
+    screenshotKey: 'shots/discount.png',
+    ogImageKey: null,
+    nsfwLabel: 'safe',
+    altText: 'Discount hero',
+    captureQuality: 'ok',
+  })
+
+  const underscore = await queryHits({ page: 1, sort: 'latest', q: '_' })
+  assert.deepEqual(underscore.hits.map(h => h.domain), ['discount.example'])
+
+  const all = await queryHits({ page: 1, sort: 'oldest', q: '' })
+  assert.deepEqual(all.hits[0]?.image, {
+    screenshotKey: null,
+    ogImageKey: null,
+    nsfwLabel: null,
+    altText: null,
+    captureQuality: null,
+  })
+})
