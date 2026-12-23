@@ -1,10 +1,10 @@
+import { detectHost } from 'vite-hub'
 import { env } from 'vite-hub/env'
 import appEnv from './server/env.ts'
 
-// The host of this build. Vercel sets VERCEL, the Daemon image build and the Cloudflare deploy
-// script set VITEHUB_HOST, and Node is the default. Only the few lines below differ per host.
-const hostName = (process.env.VITEHUB_HOST ?? process.env.NITRO_PRESET ?? (process.env.VERCEL ? 'vercel' : 'node')).toLowerCase()
-const host = hostName.startsWith('cloudflare') ? 'cloudflare' : hostName.startsWith('vercel') ? 'vercel' : 'node'
+// The host of this build. `detectHost()` reads VITEHUB_HOST, NITRO_PRESET, SERVER_PRESET,
+// and provider variables (WORKERS_CI, VERCEL, VERCEL_ENV, etc.); Node is the default.
+const host = detectHost() ?? 'node'
 
 // Vercel Hobby runs a cron job at most once a day, so every Schedule runs daily there.
 const vercelCron = { outbox: '0 1 * * *' }
