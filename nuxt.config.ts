@@ -7,7 +7,7 @@ import appEnv from './server/env.ts'
 const host = detectHost() ?? 'node'
 
 // Vercel Hobby runs a cron job at most once a day, so every Schedule runs daily there.
-const vercelCron = { outbox: '0 1 * * *' }
+const vercelCron = { feed: '0 1 * * *', outbox: '0 1 * * *' }
 const description = 'Discover sites built with ViteHub and share your own project.'
 
 export default defineNuxtConfig({

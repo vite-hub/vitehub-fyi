@@ -56,5 +56,5 @@ test('nuxt.config delegates host detection to vite-hub detectHost', async () => 
   assert.deepEqual(vercelEnv.vitehub.kv, { driver: 'database' })
   assert.equal(vercelEnv.vitehub.blob.driver, 'vercel')
   assert.equal(vercelEnv.vitehub.blob.access, 'private')
-  assert.deepEqual(vercelEnv.vitehub.schedule, { cron: { outbox: '0 1 * * *' } })
+  assert.deepEqual(vercelEnv.vitehub.schedule, { cron: { feed: '0 1 * * *', outbox: '0 1 * * *' } })
 })

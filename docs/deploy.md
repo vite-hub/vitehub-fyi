@@ -17,7 +17,7 @@ PUBLIC_URL=https://fyi.vitehub.dev scripts/deploy-cloudflare.sh
 
 The [script](../scripts/deploy-cloudflare.sh) applies migrations during the build and deploys the generated Wrangler configuration. ViteHub derives the custom domain from `PUBLIC_URL` and the Worker name from the package name. The new name is `vitehub-fyi`. Resources and secrets belonging to the former Worker do not automatically follow a name change. Check the generated bindings and commit any new Durable Object migration tags in `vitehub.lock.json` before release.
 
-The script enables the feed by default with a ten-second batch interval. Set `FIREHOSE_ENABLED=0` for a deployment without ingestion. The outbox schedule runs every five minutes.
+The script enables the feed by default. Cloudflare bills a Daemon for each second it is awake, so there the [feed schedule](../server/schedules/feed.ts) reads the new posts every ten minutes and the Daemon stays off. Set `FIREHOSE_ENABLED=0` for a deployment without ingestion. The outbox schedule runs every five minutes.
 
 ## Node and Docker
 
@@ -46,4 +46,4 @@ COMPOSE_DATABASE_URL=postgres://tidepool:tidepool@db:5432/tidepool
 
 If the host used custom credentials, use those instead and percent-encode any reserved characters in the connection URL. Do not remove the Compose volumes to change the database name: that deletes persisted data, including screenshots.
 
-Check the homepage, its `Built-With` header and `/api/hits`. Submit a site you own, then confirm it appears after review. Check `pnpm exec vitehub daemon get firehose` for the feed state. Remote Console calls require a configured Console key.
+Check the homepage, its `Built-With` header and `/api/hits`. Submit a site you own, then confirm it appears after review. Check `pnpm exec vitehub channels cursors bluesky` for the feed position. Remote Console calls require a configured Console key.
