@@ -38,7 +38,7 @@ Open [localhost:3000](http://localhost:3000). A fresh database starts empty. The
 ## Adapt the template
 
 - Change the wordmark, template link and illustration in [app.vue](app/app.vue), the [favicon](public/favicon.svg), and the title and social metadata in [nuxt.config.ts](nuxt.config.ts). Set your package name and `PUBLIC_URL` before deploying.
-- [The Daemon](server/daemons/firehose.ts) uses the Bluesky Channel to process new posts. [Announcement rules](server/lib/extract.ts) and the [submission form](server/forms/submit.ts) feed the same transactional [Queue](server/lib/submit.ts).
+- [The Daemon](server/daemons/firehose.ts) uses the Bluesky Channel to process new posts. On Cloudflare a [Schedule](server/schedules/feed.ts) reads them every ten minutes instead. [Announcement rules](server/lib/extract.ts) and the [submission form](server/forms/submit.ts) feed the same transactional [Queue](server/lib/submit.ts).
 - [Review](server/lib/review.ts) checks public attribution and optionally queues a moderated [Browser preview](server/browsers/capture.ts). [The read API](server/api/hits.get.ts) serves listed projects in pages of 24. [The gallery](app/pages/index.vue) uses ViteHub UI and Kit.
 - Run `pnpm test`, `pnpm test:types`, `pnpm check:doctor` and `pnpm build`. The tests use in-memory Postgres and fixture posts. The Node browser tests need Chromium.
 
