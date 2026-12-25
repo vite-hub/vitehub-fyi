@@ -55,7 +55,7 @@ export default defineBrowser({
       window.fetch = (...args) => {
         state.__pending++
         const response = nativeFetch.apply(window, args)
-        response.then(r => r.clone().arrayBuffer()).then(done, done)
+        response.then(r => r.clone().body?.pipeTo(new WritableStream())).then(done, done)
         return response
       }
       const nativeSend = XMLHttpRequest.prototype.send
