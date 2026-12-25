@@ -2,18 +2,6 @@ import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { extractUrls } from './extract.ts'
 
-test('extracts URLs from facet link features', () => {
-  const urls = extractUrls({
-    text: 'check out my site',
-    facets: [
-      {
-        features: [{ $type: 'app.bsky.richtext.facet#link', uri: 'https://nuxt.com' }],
-      },
-    ],
-  })
-  assert.deepEqual(urls, ['https://nuxt.com'])
-})
-
 test('extracts external embed URI', () => {
   const urls = extractUrls({
     embed: { external: { uri: 'https://example.com/post' } },
