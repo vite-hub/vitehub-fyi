@@ -18,8 +18,8 @@ const PAGE = `<!doctype html><html><head><title>Fixture</title></head><body>
 </body></html>`
 
 // A page that renders from a fetch that returns 2 s after load.
-const SLOW_FETCH_PAGE = `<!doctype html><html><head><title>App</title></head><body><div id="app"></div>
-<script>addEventListener('load', () => fetch('/slow').then(r => r.text()).then((text) => { document.getElementById('app').textContent = text }))</script>
+const slowFetchPage = (api: string) => `<!doctype html><html><head><title>App</title></head><body><div id="app"></div>
+<script>addEventListener('load', () => fetch('${api}').then(r => r.text()).then((text) => { document.getElementById('app').textContent = text }))</script>
 </body></html>`
 
 // A page that never goes network idle: server-sent events, a long poll and a beacon every 300 ms.
@@ -45,11 +45,15 @@ const server = createServer((req, res) => {
   const moving = MOVING_PAGES[route.split('?')[0] ?? '']
   if (moving) return void res.end(moving)
   if (route === '/slow') return void setTimeout(() => res.end('Rendered from the API'), 2000)
+  if (route === '/slow-body') {
+    res.flushHeaders()
+    return void setTimeout(() => res.end('Rendered from the API'), 2000)
+  }
   if (route === '/events') return void res.writeHead(200, { 'content-type': 'text/event-stream' }).write('data: x\n\n')
   if (route === '/hold') return void undefined
   if (route === '/beacon') return void res.end()
   if (route === '/dropped') return void req.socket.destroy()
-  res.end(route === '/slow-fetch' ? SLOW_FETCH_PAGE : route === '/never-idle' ? NEVER_IDLE_PAGE : PAGE)
+  res.end(route === '/slow-fetch' ? slowFetchPage('/slow') : route === '/slow-body-fetch' ? slowFetchPage('/slow-body') : route === '/never-idle' ? NEVER_IDLE_PAGE : PAGE)
 })
 server.on('connection', (socket) => {
   sockets.add(socket)
@@ -77,10 +81,15 @@ test('the capture Definition returns a JPEG and the page text', { skip, timeout:
   assert.match(shot.pageText, /We use cookies/)
 })
 
-test('the capture waits for a fetch that returns after load', { skip, timeout: 60_000 }, async () => {
-  const [error, shot] = await browser.run({ ...capture, network: 'any' }, { url: `${origin}/slow-fetch` })
-  assert.equal(error, undefined)
-  assert.match(shot.pageText, /Rendered from the API/)
+test('the capture waits for a fetch that ends after load', { skip, timeout: 60_000 }, async (t) => {
+  // `/slow-body-fetch` gets its headers at once and its body 2 s later.
+  for (const path of ['/slow-fetch', '/slow-body-fetch']) {
+    await t.test(path, async () => {
+      const [error, shot] = await browser.run({ ...capture, network: 'any' }, { url: `${origin}${path}` })
+      assert.equal(error, undefined)
+      assert.match(shot.pageText, /Rendered from the API/)
+    })
+  }
 })
 
 test('the capture of a page that never goes network idle succeeds on the first attempt', { skip, timeout: 60_000 }, async () => {

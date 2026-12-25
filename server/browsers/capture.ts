@@ -48,19 +48,21 @@ export default defineBrowser({
     await page.addInitScript(() => {
       const consent = { 'cookieconsent_status': 'allow', 'cookie-consent': 'accepted', 'OptanonAlertBoxClosed': new Date().toISOString() }
       for (const [key, value] of Object.entries(consent)) localStorage.setItem(key, value)
-      // Count the fetches and XHRs in flight, which the settle below waits for.
+      // Count the fetches and XHRs in flight, which the settle below waits for. A fetch is in flight until its body ends.
       const state = Object.assign(window, { __pending: 0 })
-      const track = <T>(request: () => Promise<T>): Promise<T> => {
-        state.__pending++
-        return request().finally(() => state.__pending--)
-      }
+      const done = () => { state.__pending-- }
       const nativeFetch = window.fetch
-      window.fetch = (...args) => track(() => nativeFetch.apply(window, args))
-      const nativeSend = XMLHttpRequest.prototype.send
-      XMLHttpRequest.prototype.send = function (...args) {
+      window.fetch = (...args) => {
         state.__pending++
-        this.addEventListener('loadend', () => state.__pending--, { once: true })
-        return nativeSend.apply(this, args)
+        const response = nativeFetch.apply(window, args)
+        response.then(r => r.clone().arrayBuffer()).then(done, done)
+        return response
+      }
+      const nativeSend = XMLHttpRequest.prototype.send
+      XMLHttpRequest.prototype.send = function (body?: XMLHttpRequestBodyInit | null) {
+        state.__pending++
+        this.addEventListener('loadend', done, { once: true })
+        return nativeSend.call(this, body)
       }
     })
     await page.goto(input.url, { timeout: '30s' })
