@@ -58,3 +58,13 @@ test('nuxt.config delegates host detection to vite-hub detectHost', async () => 
   assert.equal(vercelEnv.vitehub.blob.access, 'private')
   assert.deepEqual(vercelEnv.vitehub.schedule, { cron: { feed: '0 1 * * *', outbox: '0 1 * * *' } })
 })
+
+test('nuxt.config lets browsers keep a screenshot but shared caches always ask', async () => {
+  for (const [tag, vars] of [['node', {}], ['cloudflare', { WORKERS_CI: '1' }], ['vercel', { VERCEL_ENV: 'production' }]] as const) {
+    const config = await loadConfig(vars, `cache-${tag}`)
+    assert.deepEqual(config.vitehub.blob.serve, {
+      access: 'public',
+      headers: { 'Cache-Control': 'public, max-age=31536000, s-maxage=0, immutable' },
+    })
+  }
+})

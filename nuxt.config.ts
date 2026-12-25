@@ -36,7 +36,9 @@ export default defineNuxtConfig({
     },
     rateLimit: true,
     blob: {
-      serve: { access: 'public' },
+      // Each screenshot key holds a fresh UUID and is never overwritten, so a browser keeps the image without asking again.
+      // `s-maxage=0` keeps shared caches asking: an operator who removes a listing deletes the object, and a CDN must stop serving it.
+      serve: { access: 'public', headers: { 'Cache-Control': 'public, max-age=31536000, s-maxage=0, immutable' } },
       // The Vercel Blob store of this project is private. The serve route sends the objects.
       ...(host === 'vercel' && { driver: 'vercel' as const, access: 'private' as const }),
       // Workers have no sharp, so Photon (WebAssembly) makes the `?w=` variants there.
