@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict'
 import { createServer } from 'node:http'
+import type { Socket } from 'node:net'
 import { after, test } from 'node:test'
 import { findChromiumExecutable, localBrowser } from '@vite-hub/browser/drivers/local'
 import { createBrowser } from 'vite-hub/browser'
@@ -16,11 +17,41 @@ const PAGE = `<!doctype html><html><head><title>Fixture</title></head><body>
 }, 100)</script>
 </body></html>`
 
-const server = createServer((_req, res) => res.end(PAGE))
+// A page that renders from a fetch that returns 2 s after load.
+const SLOW_FETCH_PAGE = `<!doctype html><html><head><title>App</title></head><body><div id="app"></div>
+<script>addEventListener('load', () => fetch('/slow').then(r => r.text()).then((text) => { document.getElementById('app').textContent = text }))</script>
+</body></html>`
+
+// A page that never goes network idle: server-sent events, a long poll and a beacon every 300 ms.
+const NEVER_IDLE_PAGE = `<!doctype html><html><head><title>Live</title></head><body><h1>Live dashboard</h1>
+<script>
+new EventSource('/events')
+;(async function poll() { try { await fetch('/hold') } catch {} poll() })()
+setInterval(() => fetch('/beacon'), 300)
+</script></body></html>`
+
+const sockets = new Set<Socket>()
+const server = createServer((req, res) => {
+  const route = req.url ?? '/'
+  if (route === '/slow') return void setTimeout(() => res.end('Rendered from the API'), 2000)
+  if (route === '/events') return void res.writeHead(200, { 'content-type': 'text/event-stream' }).write('data: x\n\n')
+  if (route === '/hold') return void undefined
+  if (route === '/beacon') return void res.end()
+  if (route === '/dropped') return void req.socket.destroy()
+  res.end(route === '/slow-fetch' ? SLOW_FETCH_PAGE : route === '/never-idle' ? NEVER_IDLE_PAGE : PAGE)
+})
+server.on('connection', (socket) => {
+  sockets.add(socket)
+  socket.once('close', () => sockets.delete(socket))
+})
 await new Promise<void>(resolve => server.listen(0, '127.0.0.1', resolve))
-after(() => server.close())
+after(() => {
+  for (const socket of sockets) socket.destroy()
+  server.close()
+})
 const address = server.address()
-const url = `http://127.0.0.1:${typeof address === 'object' && address ? address.port : 0}/`
+const origin = `http://127.0.0.1:${typeof address === 'object' && address ? address.port : 0}`
+const url = `${origin}/`
 const skip = findChromiumExecutable() ? false : 'no Chromium on this machine (set BROWSER_EXECUTABLE_PATH)'
 // This host blocks the user namespaces that the Chromium sandbox needs, and the page is our own.
 const browser = createBrowser({ driver: localBrowser({ sandbox: false }) })
@@ -31,8 +62,26 @@ test('the capture Definition returns a JPEG and the page text', { skip, timeout:
   assert.equal(error, undefined)
   assert.deepEqual([...shot.image.subarray(0, 3)], [0xFF, 0xD8, 0xFF])
   assert.match(shot.pageText, /Gallery fixture/)
-  // The banner appears 100 ms after load, so this text shows that the capture waited for network idle.
+  // The banner appears 100 ms after load, so this text shows that the capture settled after load.
   assert.match(shot.pageText, /We use cookies/)
+})
+
+test('the capture waits for a fetch that returns after load', { skip, timeout: 60_000 }, async () => {
+  const [error, shot] = await browser.run({ ...capture, network: 'any' }, { url: `${origin}/slow-fetch` })
+  assert.equal(error, undefined)
+  assert.match(shot.pageText, /Rendered from the API/)
+})
+
+test('the capture of a page that never goes network idle succeeds on the first attempt', { skip, timeout: 60_000 }, async () => {
+  // `waitUntil: 'networkidle'` waits 30 s for this page and then fails, and the queue retries it.
+  const [error, shot] = await browser.run({ ...capture, network: 'any' }, { url: `${origin}/never-idle` })
+  assert.equal(error, undefined)
+  assert.match(shot.pageText, /Live dashboard/)
+})
+
+test('the capture still throws when the connection drops before the document arrives', { skip, timeout: 60_000 }, async () => {
+  const [error] = await browser.run({ ...capture, network: 'any' }, { url: `${origin}/dropped` })
+  assert.ok(error)
 })
 
 test('the public capture refuses a private page with the error the scan stores as blocked', { skip, timeout: 60_000 }, async () => {
