@@ -30,9 +30,20 @@ new EventSource('/events')
 setInterval(() => fetch('/beacon'), 300)
 </script></body></html>`
 
+// Pages that move on their own after load: a script, a meta refresh, and a script that never stops.
+const redirectPage = (head: string, body = '') => `<!doctype html><html><head><title>Origin</title>${head}</head><body><h1>Origin page</h1>${body}</body></html>`
+const MOVING_PAGES: Record<string, string> = {
+  '/script-redirect': redirectPage('', `<script>addEventListener('load', () => setTimeout(() => location.replace('/target'), 200))</script>`),
+  '/meta-refresh': redirectPage('<meta http-equiv="refresh" content="0;url=/target">'),
+  '/redirect-loop': redirectPage('', `<script>addEventListener('load', () => setTimeout(() => location.replace('/redirect-loop?' + Math.random()), 200))</script>`),
+  '/target': '<!doctype html><html><head><title>Target</title></head><body><h1>Target page</h1></body></html>',
+}
+
 const sockets = new Set<Socket>()
 const server = createServer((req, res) => {
   const route = req.url ?? '/'
+  const moving = MOVING_PAGES[route.split('?')[0] ?? '']
+  if (moving) return void res.end(moving)
   if (route === '/slow') return void setTimeout(() => res.end('Rendered from the API'), 2000)
   if (route === '/events') return void res.writeHead(200, { 'content-type': 'text/event-stream' }).write('data: x\n\n')
   if (route === '/hold') return void undefined
@@ -77,6 +88,21 @@ test('the capture of a page that never goes network idle succeeds on the first a
   const [error, shot] = await browser.run({ ...capture, network: 'any' }, { url: `${origin}/never-idle` })
   assert.equal(error, undefined)
   assert.match(shot.pageText, /Live dashboard/)
+})
+
+test('the capture follows a redirect that starts after load', { skip, timeout: 60_000 }, async (t) => {
+  for (const path of ['/script-redirect', '/meta-refresh']) {
+    await t.test(path, async () => {
+      const [error, shot] = await browser.run({ ...capture, network: 'any' }, { url: `${origin}${path}` })
+      assert.equal(error, undefined)
+      assert.match(shot.pageText, /Target page/)
+    })
+  }
+})
+
+test('the capture of a page that keeps redirecting to itself ends within the settle cap', { skip, timeout: 90_000 }, async () => {
+  // The result does not matter here: an unbounded retry of the settle would hang the capture.
+  await browser.run({ ...capture, network: 'any' }, { url: `${origin}/redirect-loop` })
 })
 
 test('the capture still throws when the connection drops before the document arrives', { skip, timeout: 60_000 }, async () => {

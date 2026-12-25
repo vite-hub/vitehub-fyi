@@ -20,6 +20,14 @@ const CONSENT_HIDE_CSS = `
 const SETTLE_QUIET_MS = 500
 const SETTLE_MAX_MS = 4000
 
+/** Whether the browser rejected a page call because the page navigated away from the context that ran it. */
+function pageNavigated(error: unknown): boolean {
+  for (let cause = error; cause instanceof Error; cause = cause.cause) {
+    if (/navigated or closed|context was destroyed|cannot find context/i.test(cause.message)) return true
+  }
+  return false
+}
+
 /** A 1280x800 JPEG of the page, with cookie banners and large overlays hidden, and the page text for the vision model. */
 export default defineBrowser({
   // Request checks, because Browser Run (Cloudflare) and a browser service (Vercel) check no
@@ -56,20 +64,33 @@ export default defineBrowser({
       }
     })
     await page.goto(input.url, { timeout: '30s' })
-    await page.evaluate(({ quiet, max }) => new Promise<void>((resolve) => {
-      const start = Date.now()
-      let quietSince = start
-      const timer = setInterval(() => {
-        const now = Date.now()
-        const busy = Reflect.get(window, '__pending') > 0
-          || Array.from(document.images).some(img => !img.complete && img.loading !== 'lazy')
-        if (busy) quietSince = now
-        if (now - quietSince >= quiet || now - start >= max) {
-          clearInterval(timer)
-          resolve()
-        }
-      }, 50)
-    }), { quiet: SETTLE_QUIET_MS, max: SETTLE_MAX_MS })
+    // A script or a meta refresh can move the page during the wait, which destroys the page context and rejects
+    // the evaluate. Settle again on the page that it landed on, inside the same cap, and let any other error through.
+    // A page that is still moving when the cap ends fails here, so the queue retries it, not after a 30 s screenshot.
+    const deadline = Date.now() + SETTLE_MAX_MS
+    for (;;) {
+      try {
+        await page.evaluate(({ quiet, max }) => new Promise<void>((resolve) => {
+          const start = Date.now()
+          let quietSince = start
+          const timer = setInterval(() => {
+            const now = Date.now()
+            const busy = Reflect.get(window, '__pending') > 0
+              || Array.from(document.images).some(img => !img.complete && img.loading !== 'lazy')
+            if (busy) quietSince = now
+            if (now - quietSince >= quiet || now - start >= max) {
+              clearInterval(timer)
+              resolve()
+            }
+          }, 50)
+        }), { quiet: SETTLE_QUIET_MS, max: deadline - Date.now() })
+        break
+      }
+      catch (error) {
+        if (!pageNavigated(error) || Date.now() >= deadline) throw error
+        await new Promise(resolve => setTimeout(resolve, 50))
+      }
+    }
     const pageText = await page.evaluate((): PageTextFields => {
       const meta = (selector: string): string => document.querySelector<HTMLMetaElement>(selector)?.content ?? ''
       return {
