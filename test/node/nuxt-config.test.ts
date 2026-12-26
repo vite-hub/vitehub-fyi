@@ -38,14 +38,13 @@ test('nuxt.config delegates host detection to vite-hub detectHost', async () => 
   assert.equal(node.vitehub.kv, true)
   assert.equal('cloudflare' in node.vitehub, false)
   assert.equal('images' in node.vitehub.blob, false)
-  assert.deepEqual(node.image, { provider: 'vitehub' })
+  assert.equal(node.runtimeConfig.public.imageFormat, '')
 
   const workersCi = await loadConfig({ WORKERS_CI: '1' }, 'workers-ci')
   assert.equal(workersCi.vitehub.database.migrateOnDeploy, true)
   assert.deepEqual(workersCi.vitehub.blob.images, { transformer: 'photon' })
   assert.deepEqual(workersCi.vitehub.cloudflare, { vars: true })
-  assert.equal(workersCi.image.provider, 'vitehub')
-  assert.equal(workersCi.image.providers.vitehub.options.modifiers.format, 'jpeg')
+  assert.equal(workersCi.runtimeConfig.public.imageFormat, 'jpeg')
 
   const emptyHost = await loadConfig({ VITEHUB_HOST: '', NITRO_PRESET: 'cloudflare_module' }, 'empty-host')
   assert.equal(emptyHost.vitehub.database.migrateOnDeploy, true)
@@ -59,7 +58,7 @@ test('nuxt.config delegates host detection to vite-hub detectHost', async () => 
   assert.deepEqual(vercelEnv.vitehub.kv, { driver: 'database' })
   assert.equal(vercelEnv.vitehub.blob.driver, 'vercel')
   assert.equal(vercelEnv.vitehub.blob.access, 'private')
-  assert.deepEqual(vercelEnv.image, { provider: 'vitehub' })
+  assert.equal(vercelEnv.runtimeConfig.public.imageFormat, '')
   assert.deepEqual(vercelEnv.vitehub.schedule, { cron: { feed: '0 1 * * *', outbox: '0 1 * * *' } })
 })
 

@@ -7,24 +7,34 @@ const { image, domain, eager } = defineProps<{
   eager: boolean
 }>()
 
+const img = useTemplateRef('img')
 const failed = ref(false)
-const source = computed(() => image.nsfwLabel === 'safe' && (image.screenshotKey || image.ogImageKey))
+const format = useRuntimeConfig().public.imageFormat === 'jpeg' ? 'jpeg' : undefined
+const source = computed(() => {
+  const key = image.nsfwLabel === 'safe' && (image.screenshotKey || image.ogImageKey)
+  return key ? buildHitImage(key, { format }) : null
+})
 const hue = computed(() => Array.from(domain).reduce((n, c) => (n * 31 + c.charCodeAt(0)) % 360, 0))
+
+onMounted(() => {
+  if (img.value?.complete && img.value.naturalWidth === 0) failed.value = true
+})
 </script>
 
 <template>
   <div class="preview" :style="{ '--hue': hue }">
-    <NuxtImg
+    <img
       v-if="source && !failed"
-      provider="vitehub"
-      :src="source"
+      ref="img"
+      :src="source.src"
+      :srcset="source.srcset"
+      :sizes="source.sizes"
       :alt="image.screenshotKey ? image.altText || '' : ''"
-      sizes="640:92vw 641:46vw 929:380px"
       :loading="eager ? 'eager' : 'lazy'"
       :fetchpriority="eager ? 'high' : undefined"
       decoding="async"
       @error="failed = true"
-    />
+    >
     <span v-else aria-hidden="true">{{ domain.at(0)?.toUpperCase() }}</span>
   </div>
 </template>
