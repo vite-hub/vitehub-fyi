@@ -1,8 +1,11 @@
 import { beforeEach, test } from 'node:test'
 import assert from 'node:assert/strict'
+import { customProvider, type FinishReason } from 'ai'
+import { MockLanguageModelV4 } from 'ai/test'
 import { blob } from 'vite-hub/blob'
 import { setupViteHubTest } from 'vite-hub/test'
 import { setVisionVerdict } from '../../../test/vision-model.ts'
+import { config } from '../config.ts'
 import { db } from '../db/vitehub.ts'
 
 // A screenshot is taken only when a vision model can moderate it.
@@ -14,6 +17,23 @@ const { captureScreenshot } = await import('./screenshot.ts')
 
 const SHOT = { image: new Uint8Array([0xFF, 0xD8, 0xFF]), pageText: 'Docs' }
 const VERDICT = { safety: 'safe', capture: 'ok', category: 'docs', altText: 'Docs page' }
+
+function setRawVisionResponse(text: string, finishReason: FinishReason = 'stop'): void {
+  const usage = {
+    inputTokens: { total: 1, noCache: 1, cacheRead: undefined, cacheWrite: undefined },
+    outputTokens: { total: 1, text: 1, reasoning: undefined },
+  }
+  const model = new MockLanguageModelV4({
+    modelId: config.visionModel,
+    doGenerate: async () => ({
+      content: text ? [{ type: 'text' as const, text }] : [],
+      finishReason: { unified: finishReason, raw: undefined },
+      usage,
+      warnings: [],
+    }),
+  })
+  globalThis.AI_SDK_DEFAULT_PROVIDER = customProvider({ languageModels: { [config.visionModel]: model } })
+}
 
 beforeEach(async () => {
   await hub.reset()
@@ -92,4 +112,45 @@ test('a failed vision budget write leaves the submitted scan slot available', as
 
   await capture()
   assert.equal(hub.browserRuns.length, 1)
+})
+
+test('transient vision failures release the vision budget so retries do not exhaust it', async (t) => {
+  process.env.MAX_VISION_PER_DAY = '1'
+  process.env.MAX_SUBMIT_VISION_PER_DAY = '1'
+  t.after(() => {
+    delete process.env.MAX_VISION_PER_DAY
+    delete process.env.MAX_SUBMIT_VISION_PER_DAY
+  })
+
+  setVisionVerdict(null)
+  for (let i = 0; i < 10; i++) {
+    await assert.rejects(captureScreenshot('https://flaky.example/', 'flaky.example', { submitted: true }), /no verdict/)
+  }
+
+  setVisionVerdict(VERDICT)
+  const shot = await captureScreenshot('https://ok.example/', 'ok.example', { submitted: true })
+  assert.ok(shot?.imageKey)
+  assert.equal(hub.browserRuns.length, 11)
+})
+
+test('completed vision responses keep the budget spent even when unusable or rejected', async (t) => {
+  process.env.MAX_VISION_PER_DAY = '3'
+  process.env.MAX_SUBMIT_VISION_PER_DAY = '3'
+  t.after(() => {
+    delete process.env.MAX_VISION_PER_DAY
+    delete process.env.MAX_SUBMIT_VISION_PER_DAY
+  })
+
+  setVisionVerdict({ ...VERDICT, safety: 'nsfw' })
+  assert.equal(await captureScreenshot('https://nsfw.example/', 'nsfw.example', { submitted: true }), null)
+
+  setVisionVerdict({ ...VERDICT, capture: 'cookie-wall' })
+  assert.equal(await captureScreenshot('https://wall.example/', 'wall.example', { submitted: true }), null)
+
+  setRawVisionResponse(JSON.stringify(VERDICT), 'length')
+  await assert.rejects(captureScreenshot('https://cut.example/', 'cut.example', { submitted: true }), /no verdict/)
+
+  setVisionVerdict(VERDICT)
+  await assert.rejects(captureScreenshot('https://fourth.example/', 'fourth.example', { submitted: true }), /budget is spent/)
+  assert.equal(hub.browserRuns.length, 3)
 })
