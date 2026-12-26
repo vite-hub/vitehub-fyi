@@ -186,10 +186,10 @@ test('vision-submit vs vision exhaustion reports the exact error message and doe
   assert.equal(hub.browserRuns.length, 2)
 })
 
-test('submitted claimVision and release each run in a single statement without explicit transactions', async (t) => {
+test('submitted claimVision uses one transaction and release needs none', async (t) => {
   hub.setBrowser('capture', () => { throw new Error('timeout') })
   const txSpy = t.mock.method(db, 'transaction')
 
   await assert.rejects(captureScreenshot('https://a.example/', 'a.example', { submitted: true }), /timeout/)
-  assert.equal(txSpy.mock.callCount(), 0)
+  assert.equal(txSpy.mock.callCount(), 1)
 })

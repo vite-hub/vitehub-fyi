@@ -82,11 +82,11 @@ test('claimBudgets atomically claims multiple budgets or leaves all untouched wh
   assert.equal(await claimBudgets([{ name: 't7-zero', limit: 0 }, { name: 't7-fresh', limit: 1 }], 3_600_000, now), 't7-zero')
   assert.equal(await claimBudget('t7-fresh', 1, 3_600_000, now), true)
 
-  // Single-statement atomic path uses no explicit transaction.
-  assert.equal(txSpy.mock.callCount(), 0)
+  // Only the non-positive limit skips the transaction.
+  assert.equal(txSpy.mock.callCount(), 3)
 })
 
-test('claimBudgets and releaseBudgets claim and release multiple budgets in one statement each', async (t) => {
+test('claimBudgets and releaseBudgets use transactions only for claims', async (t) => {
   const now = Date.UTC(2026, 11, 5, 16, 0)
   const txSpy = t.mock.method(db, 'transaction')
 
@@ -98,5 +98,26 @@ test('claimBudgets and releaseBudgets claim and release multiple budgets in one 
   await releaseBudgets(['t8-a', 't8-b'], 3_600_000, now)
   assert.equal(await claimBudgets([{ name: 't8-a', limit: 1 }, { name: 't8-b', limit: 1 }], 3_600_000, now), null)
   assert.equal(await claimBudgets([{ name: 't8-a', limit: 1 }, { name: 't8-b', limit: 1 }], 3_600_000, now), 't8-a')
-  assert.equal(txSpy.mock.callCount(), 0)
+  assert.equal(txSpy.mock.callCount(), 4)
+})
+
+test('a short RETURNING result rolls back even the successful budget insert', async (t) => {
+  // Model a concurrent insert winning the submit slot after the statement snapshot.
+  await db.exec(`
+    CREATE FUNCTION skip_submit_slot() RETURNS trigger LANGUAGE plpgsql AS $$
+    BEGIN
+      IF NEW.name = 'race-submit' THEN RETURN NULL; END IF;
+      RETURN NEW;
+    END $$;
+  `)
+  t.after(() => db.exec('DROP FUNCTION skip_submit_slot() CASCADE'))
+  await db.exec(`
+    CREATE TRIGGER skip_submit BEFORE INSERT ON budgets
+      FOR EACH ROW EXECUTE FUNCTION skip_submit_slot();
+  `)
+  assert.equal(await claimBudgets([
+    { name: 'race-submit', limit: 1 },
+    { name: 'race', limit: 2 },
+  ], 3_600_000, 0), 'race-submit')
+  assert.equal(await db.one("SELECT used FROM budgets WHERE name = 'race'"), undefined)
 })

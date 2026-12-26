@@ -26,8 +26,10 @@ export async function claimBudget(name: string, limit: number, windowMs: number,
   return row !== undefined
 }
 
+class BudgetExhausted extends Error {}
+
 /**
- * Atomically claims one use from each budget in `claims` in a single statement. Returns `null`
+ * Atomically claims one use from each budget in `claims`. Returns `null`
  * when every budget had room, or the first name in `claims` order whose budget was spent
  * without modifying any row.
  */
@@ -39,49 +41,31 @@ export async function claimBudgets(claims: readonly BudgetClaim[], windowMs: num
   const start = budgetWindowStart(windowMs, now)
   const names = claims.map(claim => claim.name)
   const limits = claims.map(claim => claim.limit)
-  const row = await tx.one<{ exhausted: string | null, claimed: string[] }>(`
-    WITH
-      req(name, lim, ord) AS (
-        SELECT u.name, u.lim, u.ord
-        FROM unnest($2::text[], $3::int[]) WITH ORDINALITY AS u(name, lim, ord)
-      ),
-      existing AS (
-        SELECT name, used
-        FROM budgets
-        WHERE window_start = $1 AND name = ANY($2::text[])
-        ORDER BY name
-        FOR UPDATE
-      ),
-      first_exhausted AS (
-        SELECT r.name
-        FROM req r
-        LEFT JOIN existing e ON e.name = r.name
-        WHERE COALESCE(e.used, 0) >= r.lim
-        ORDER BY r.ord
-        LIMIT 1
-      ),
-      claimed AS (
+  try {
+    await tx.transaction(async (connection) => {
+      // Upsert in lock order even when only some rows exist at the start of the window.
+      const rows = await connection.query<{ name: string }>(`
+        WITH req(name, lim) AS (
+          SELECT * FROM unnest($2::text[], $3::int[])
+        )
         INSERT INTO budgets (name, window_start, used)
-        SELECT r.name, $1, 1
-        FROM req r
-        WHERE NOT EXISTS (SELECT 1 FROM first_exhausted)
-        ORDER BY r.name
+        SELECT name, $1, 1 FROM req ORDER BY name
         ON CONFLICT (name, window_start) DO UPDATE
           SET used = budgets.used + 1
-          WHERE budgets.used < (SELECT MIN(r.lim) FROM req r WHERE r.name = budgets.name)
+          WHERE budgets.used < (SELECT lim FROM req WHERE req.name = budgets.name)
         RETURNING name
-      )
-    SELECT
-      (SELECT name FROM first_exhausted) AS exhausted,
-      ARRAY(SELECT name FROM claimed) AS claimed
-  `, [start, names, limits])
-
-  const claimed = row?.claimed ?? []
-  if (claimed.length === claims.length) return null
-  if (claimed.length > 0) await releaseBudgets(claimed, windowMs, now, tx)
-  if (row?.exhausted) return row.exhausted
-  const claimedSet = new Set(claimed)
-  return claims.find(claim => !claimedSet.has(claim.name))?.name ?? claims[0]?.name ?? null
+      `, [start, names, limits])
+      const claimed = new Set(rows.map(row => row.name))
+      const exhausted = names.find(name => !claimed.has(name))
+      // Throw before commit so even a concurrent first insert cannot leave a partial charge.
+      if (exhausted !== undefined) throw new BudgetExhausted(exhausted)
+    })
+    return null
+  }
+  catch (error) {
+    if (error instanceof BudgetExhausted) return error.message
+    throw error
+  }
 }
 
 /** Gives back one use that `claimBudget` counted with the same `now`, for work that did not run. */
@@ -96,7 +80,15 @@ export async function releaseBudget(name: string, windowMs: number, now: number,
 export async function releaseBudgets(names: readonly string[], windowMs: number, now: number, tx: Db = db): Promise<void> {
   if (names.length === 0) return
   await tx.query(
-    'UPDATE budgets SET used = GREATEST(used - 1, 0) WHERE window_start = $1 AND name = ANY($2::text[])',
+    `
+      WITH locked AS (
+        SELECT name, window_start FROM budgets
+        WHERE window_start = $1 AND name = ANY($2::text[])
+        ORDER BY name FOR UPDATE
+      )
+      UPDATE budgets b SET used = GREATEST(b.used - 1, 0)
+      FROM locked l WHERE b.name = l.name AND b.window_start = l.window_start
+    `,
     [budgetWindowStart(windowMs, now), [...names]],
   )
 }
