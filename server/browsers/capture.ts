@@ -14,6 +14,20 @@ const CONSENT_HIDE_CSS = `
   html, body { overflow: auto !important; }
 `
 
+// `waitUntil: 'networkidle'` never returns on a page that keeps a request open or sends one every few hundred
+// milliseconds (server-sent events, long polling, a beacon), and its timeout invalidates the page. So the capture
+// waits for `load`, then up to SETTLE_MAX_MS for fetches, XHRs and images to stay quiet for SETTLE_QUIET_MS.
+const SETTLE_QUIET_MS = 500
+const SETTLE_MAX_MS = 4000
+
+/** Whether the browser rejected a page call because the page navigated away from the context that ran it. */
+function pageNavigated(error: unknown): boolean {
+  for (let cause = error; cause instanceof Error; cause = cause.cause) {
+    if (/navigated or closed|context was destroyed|cannot find context/i.test(cause.message)) return true
+  }
+  return false
+}
+
 /** A 1280x800 JPEG of the page, with cookie banners and large overlays hidden, and the page text for the vision model. */
 export default defineBrowser({
   // Request checks, because Browser Run (Cloudflare) and a browser service (Vercel) check no
@@ -34,8 +48,51 @@ export default defineBrowser({
     await page.addInitScript(() => {
       const consent = { 'cookieconsent_status': 'allow', 'cookie-consent': 'accepted', 'OptanonAlertBoxClosed': new Date().toISOString() }
       for (const [key, value] of Object.entries(consent)) localStorage.setItem(key, value)
+      // Count the fetches and XHRs in flight, which the settle below waits for. A fetch is in flight until its body ends.
+      const state = Object.assign(window, { __pending: 0 })
+      const done = () => { state.__pending-- }
+      const nativeFetch = window.fetch
+      window.fetch = (...args) => {
+        state.__pending++
+        const response = nativeFetch.apply(window, args)
+        response.then(r => r.clone().body?.pipeTo(new WritableStream())).then(done, done)
+        return response
+      }
+      const nativeSend = XMLHttpRequest.prototype.send
+      XMLHttpRequest.prototype.send = function (body?: XMLHttpRequestBodyInit | null) {
+        state.__pending++
+        this.addEventListener('loadend', done, { once: true })
+        return nativeSend.call(this, body)
+      }
     })
-    await page.goto(input.url, { timeout: '30s', waitUntil: 'networkidle' })
+    await page.goto(input.url, { timeout: '30s' })
+    // A script or a meta refresh can move the page during the wait, which destroys the page context and rejects
+    // the evaluate. Settle again on the page that it landed on, inside the same cap, and let any other error through.
+    // A page that is still moving when the cap ends fails here, so the queue retries it, not after a 30 s screenshot.
+    const deadline = Date.now() + SETTLE_MAX_MS
+    for (;;) {
+      try {
+        await page.evaluate(({ quiet, max }) => new Promise<void>((resolve) => {
+          const start = Date.now()
+          let quietSince = start
+          const timer = setInterval(() => {
+            const now = Date.now()
+            const busy = Reflect.get(window, '__pending') > 0
+              || Array.from(document.images).some(img => !img.complete && img.loading !== 'lazy')
+            if (busy) quietSince = now
+            if (now - quietSince >= quiet || now - start >= max) {
+              clearInterval(timer)
+              resolve()
+            }
+          }, 50)
+        }), { quiet: SETTLE_QUIET_MS, max: deadline - Date.now() })
+        break
+      }
+      catch (error) {
+        if (!pageNavigated(error) || Date.now() >= deadline) throw error
+        await new Promise(resolve => setTimeout(resolve, 50))
+      }
+    }
     const pageText = await page.evaluate((): PageTextFields => {
       const meta = (selector: string): string => document.querySelector<HTMLMetaElement>(selector)?.content ?? ''
       return {
