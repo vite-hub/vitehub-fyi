@@ -198,3 +198,85 @@ test('normalizeHitsQuery produces canonical cacheable parameters for dirty non-s
   assert.equal(HITS_CACHE_MAX_AGE, 30)
   assert.match(CDN_CACHE, /s-maxage=30\b/)
 })
+
+test('fyi_stats listed_count trigger stays exact across insert, status transitions, upsert, delete, and empty table', async () => {
+  const empty = await queryHits({ page: 1, sort: 'latest', q: '' })
+  assert.equal(empty.total, 0)
+  assert.equal(empty.pageCount, 0)
+  assert.deepEqual(empty.hits, [])
+
+  const pastEndEmpty = await queryHits({ page: 5, sort: 'latest', q: '' })
+  assert.equal(pastEndEmpty.total, 0)
+  assert.deepEqual(pastEndEmpty.hits, [])
+
+  await db.query(
+    `INSERT INTO fyi_projects (domain, submitted_at, status, title) VALUES
+      ('one.example', 1000, 'pending', 'One'),
+      ('two.example', 2000, 'listed', 'Two'),
+      ('three.example', 3000, 'rejected', 'Three')`,
+  )
+  assert.equal((await queryHits({ page: 1, sort: 'latest', q: '' })).total, 1)
+
+  // pending -> preview -> listed
+  await db.query(`UPDATE fyi_projects SET status = 'preview' WHERE domain = 'one.example'`)
+  assert.equal((await queryHits({ page: 1, sort: 'latest', q: '' })).total, 1)
+
+  await db.query(`UPDATE fyi_projects SET status = 'listed' WHERE domain = 'one.example'`)
+  assert.equal((await queryHits({ page: 1, sort: 'latest', q: '' })).total, 2)
+
+  // Updating non-status column or same status leaves count unchanged.
+  await db.query(`UPDATE fyi_projects SET title = 'One Updated' WHERE domain = 'one.example'`)
+  await db.query(`UPDATE fyi_projects SET status = 'listed' WHERE domain = 'one.example'`)
+  assert.equal((await queryHits({ page: 1, sort: 'latest', q: '' })).total, 2)
+
+  // listed -> rejected -> listed
+  await db.query(`UPDATE fyi_projects SET status = 'rejected' WHERE domain = 'one.example'`)
+  assert.equal((await queryHits({ page: 1, sort: 'latest', q: '' })).total, 1)
+
+  await db.query(`UPDATE fyi_projects SET status = 'listed' WHERE domain = 'one.example'`)
+  assert.equal((await queryHits({ page: 1, sort: 'latest', q: '' })).total, 2)
+
+  // ON CONFLICT DO UPDATE transitioning listed -> pending decrements count.
+  await db.query(
+    `INSERT INTO fyi_projects (domain, submitted_at, status) VALUES ('two.example', 4000, 'pending')
+     ON CONFLICT (domain) DO UPDATE SET submitted_at = EXCLUDED.submitted_at, status = EXCLUDED.status`,
+  )
+  assert.equal((await queryHits({ page: 1, sort: 'latest', q: '' })).total, 1)
+
+  // Out-of-range page still returns exact total with empty hits.
+  const pastEnd = await queryHits({ page: 2, sort: 'latest', q: '' })
+  assert.equal(pastEnd.total, 1)
+  assert.equal(pastEnd.pageCount, 1)
+  assert.deepEqual(pastEnd.hits, [])
+
+  // Deleting a non-listed row does not change listed_count; deleting a listed row decrements it.
+  await db.query(`DELETE FROM fyi_projects WHERE domain = 'three.example'`)
+  assert.equal((await queryHits({ page: 1, sort: 'latest', q: '' })).total, 1)
+
+  await db.query(`DELETE FROM fyi_projects WHERE domain = 'one.example'`)
+  assert.equal((await queryHits({ page: 1, sort: 'latest', q: '' })).total, 0)
+})
+
+test('queryHits LIKE search escapes backslash, percent, and underscore and does not match across domain and title', async () => {
+  await db.query(
+    `INSERT INTO fyi_projects (domain, submitted_at, status, title) VALUES
+      ('foo.com', 1000, 'listed', 'bar'),
+      ('slash.example', 2000, 'listed', 'C:\\Users\\100%_raw'),
+      ('plain.example', 3000, 'listed', 'Users 100 raw'),
+      ('notitle.example', 4000, 'listed', NULL)`,
+  )
+
+  // Must not match across the domain/title boundary ('foo.com' + ' ' + 'bar').
+  const crossField = await queryHits({ page: 1, sort: 'latest', q: 'com b' })
+  assert.equal(crossField.total, 0)
+  assert.deepEqual(crossField.hits, [])
+
+  const backslash = await queryHits({ page: 1, sort: 'latest', q: '\\' })
+  assert.deepEqual(backslash.hits.map(h => h.domain), ['slash.example'])
+
+  const combined = await queryHits({ page: 1, sort: 'latest', q: '\\100%_' })
+  assert.deepEqual(combined.hits.map(h => h.domain), ['slash.example'])
+
+  const nullTitleDomainMatch = await queryHits({ page: 1, sort: 'latest', q: 'notitle' })
+  assert.deepEqual(nullTitleDomainMatch.hits.map(h => h.domain), ['notitle.example'])
+})

@@ -36,9 +36,17 @@ interface HitRow {
   site_category: string | null
 }
 
+type ListedPageRow = (HitRow & { total: number }) | { total: number, domain: null }
+
 // Alias the float8 projection so ORDER BY resolves to the indexed bigint submitted_at column.
 const HIT_COLUMNS = 'domain, github_repo, submitted_at::float8 AS scanned_at, title, screenshot_key, alt_text, site_category'
-const SEARCH_WHERE = `status = 'listed' AND (strpos(lower(domain), lower($1)) > 0 OR strpos(lower(title), lower($1)) > 0)`
+const PAGE_ROW_COLUMNS = 'domain, github_repo, submitted_at, title, screenshot_key, alt_text, site_category'
+const PROJECTED_PAGE_ROWS = 'page_rows.domain, page_rows.github_repo, page_rows.submitted_at::float8 AS scanned_at, page_rows.title, page_rows.screenshot_key, page_rows.alt_text, page_rows.site_category'
+const SEARCH_WHERE = `status = 'listed' AND (lower(domain) LIKE $1 ESCAPE '\\' OR lower(title) LIKE $1 ESCAPE '\\')`
+
+function escapeLike(value: string): string {
+  return value.replace(/[\\%_]/g, '\\$&')
+}
 
 export async function queryHits({ page, sort, q }: { page: number, sort: HitsSort, q: string }): Promise<HitsResponse> {
   const order = sort === 'oldest' ? 'ASC' : 'DESC'
@@ -49,43 +57,57 @@ export async function queryHits({ page, sort, q }: { page: number, sort: HitsSor
   let total: number
   let rows: HitRow[]
   if (!q) {
-    const pageSql = page >= DEFERRED_JOIN_MIN_PAGE
+    const pageCte = page >= DEFERRED_JOIN_MIN_PAGE
       ? `
-        WITH page_ids AS (
+        page_ids AS (
           SELECT domain
           FROM fyi_projects WHERE status = 'listed'
           ORDER BY submitted_at ${order}, domain ${domainOrder}
           LIMIT $1 OFFSET $2
+        ),
+        page_rows AS (
+          SELECT fyi_projects.domain, fyi_projects.github_repo, fyi_projects.submitted_at,
+                 fyi_projects.title, fyi_projects.screenshot_key, fyi_projects.alt_text, fyi_projects.site_category
+          FROM page_ids
+          JOIN fyi_projects USING (domain)
         )
-        SELECT ${HIT_COLUMNS}
-        FROM page_ids
-        JOIN fyi_projects USING (domain)
-        ORDER BY fyi_projects.submitted_at ${order}, fyi_projects.domain ${domainOrder}
       `
       : `
-        SELECT ${HIT_COLUMNS}
-        FROM fyi_projects WHERE status = 'listed'
-        ORDER BY fyi_projects.submitted_at ${order}, fyi_projects.domain ${domainOrder}
-        LIMIT $1 OFFSET $2
+        page_rows AS (
+          SELECT ${PAGE_ROW_COLUMNS}
+          FROM fyi_projects WHERE status = 'listed'
+          ORDER BY submitted_at ${order}, domain ${domainOrder}
+          LIMIT $1 OFFSET $2
+        )
       `
-    const [count, pageRows] = await Promise.all([
-      db.one<{ total: number }>(`SELECT count(*)::int AS total FROM fyi_projects WHERE status = 'listed'`),
-      db.query<HitRow>(pageSql, [PAGE_SIZE, offset]),
-    ])
-    total = count?.total ?? 0
-    rows = pageRows
+    const pageRows = await db.query<ListedPageRow>(`
+      WITH stats AS (
+        SELECT COALESCE((SELECT value FROM fyi_stats WHERE key = 'listed_count'), 0)::int AS total
+      ),
+      ${pageCte}
+      SELECT stats.total, ${PROJECTED_PAGE_ROWS}
+      FROM stats
+      LEFT JOIN page_rows ON true
+      ORDER BY page_rows.submitted_at ${order}, page_rows.domain ${domainOrder}
+    `, [PAGE_SIZE, offset])
+    total = pageRows[0]?.total ?? 0
+    rows = []
+    for (const row of pageRows) {
+      if (row.domain !== null) rows.push(row)
+    }
   }
   else {
+    const pattern = `%${escapeLike(q.toLowerCase())}%`
     const searchRows = await db.query<HitRow & { total: number }>(`
       SELECT count(*) OVER()::int AS total, ${HIT_COLUMNS}
       FROM fyi_projects WHERE ${SEARCH_WHERE}
       ORDER BY fyi_projects.submitted_at ${order}, fyi_projects.domain ${domainOrder}
       LIMIT $2 OFFSET $3
-    `, [q, PAGE_SIZE, offset])
+    `, [pattern, PAGE_SIZE, offset])
     rows = searchRows
     if (searchRows.length > 0) total = searchRows[0]!.total
     else if (page === 1) total = 0
-    else total = (await db.one<{ total: number }>(`SELECT count(*)::int AS total FROM fyi_projects WHERE ${SEARCH_WHERE}`, [q]))?.total ?? 0
+    else total = (await db.one<{ total: number }>(`SELECT count(*)::int AS total FROM fyi_projects WHERE ${SEARCH_WHERE}`, [pattern]))?.total ?? 0
   }
   return {
     total, page, pageSize: PAGE_SIZE, pageCount: Math.min(HITS_MAX_PAGE, Math.ceil(total / PAGE_SIZE)),

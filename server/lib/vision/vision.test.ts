@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import type { FinishReason } from 'ai'
+import { APICallError, type FinishReason } from 'ai'
 import { MockLanguageModelV4 } from 'ai/test'
 import {
   analyseImageDetailed,
@@ -225,6 +225,24 @@ test('analyseImageDetailed returns null when the provider call throws', async ()
   })
   const analysis = await analyseImageDetailed(model, IMAGE, 'image/jpeg', CONTEXT)
   assert.equal(analysis.result, null)
+})
+
+test('analyseImageDetailed does not retry retryable provider errors inside the queue', async () => {
+  const model = new MockLanguageModelV4({
+    modelId: 'test/mock-vision',
+    doGenerate: async () => {
+      throw new APICallError({
+        message: 'rate limited',
+        url: 'https://gateway.example/v1',
+        requestBodyValues: {},
+        statusCode: 429,
+        isRetryable: true,
+      })
+    },
+  })
+  const analysis = await analyseImageDetailed(model, IMAGE, 'image/jpeg', CONTEXT)
+  assert.equal(analysis.result, null)
+  assert.equal(model.doGenerateCalls.length, 1)
 })
 
 test('analyseImageDetailed sends the label enums to the model as JSON Schema', async () => {
