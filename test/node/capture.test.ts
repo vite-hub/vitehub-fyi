@@ -22,6 +22,19 @@ const slowFetchPage = (api: string) => `<!doctype html><html><head><title>App</t
 <script>addEventListener('load', () => fetch('${api}').then(r => r.text()).then((text) => { document.getElementById('app').textContent = text }))</script>
 </body></html>`
 
+// A page that renders from a script that it adds after load and that takes 2 s.
+const SLOW_SCRIPT_PAGE = `<!doctype html><html><head><title>App</title></head><body><div id="app"></div>
+<script>addEventListener('load', () => document.body.append(Object.assign(document.createElement('script'), { src: '/slow-script.js' })))</script>
+</body></html>`
+
+// A page that renders after two `import()` calls in a row, 350 ms each.
+const CHAINED_IMPORT_PAGE = `<!doctype html><html><head><title>App</title></head><body><div id="app"></div>
+<script>addEventListener('load', async () => {
+  await import('/chunk.js?1')
+  await import('/chunk.js?2')
+  document.getElementById('app').textContent = 'Rendered from the API'
+})</script></body></html>`
+
 // A page that never goes network idle: server-sent events, a long poll and a beacon every 300 ms.
 const NEVER_IDLE_PAGE = `<!doctype html><html><head><title>Live</title></head><body><h1>Live dashboard</h1>
 <script>
@@ -45,6 +58,16 @@ const server = createServer((req, res) => {
   const moving = MOVING_PAGES[route.split('?')[0] ?? '']
   if (moving) return void res.end(moving)
   if (route === '/slow') return void setTimeout(() => res.end('Rendered from the API'), 2000)
+  if (route === '/slow-script') return void res.end(SLOW_SCRIPT_PAGE)
+  if (route === '/chained-import') return void res.end(CHAINED_IMPORT_PAGE)
+  if (route.startsWith('/chunk.js')) {
+    res.setHeader('content-type', 'text/javascript')
+    return void setTimeout(() => res.end(), 350)
+  }
+  if (route === '/slow-script.js') {
+    res.setHeader('content-type', 'text/javascript')
+    return void setTimeout(() => res.end(`document.getElementById('app').textContent = 'Rendered from the API'`), 2000)
+  }
   if (route === '/slow-body') {
     res.flushHeaders()
     return void setTimeout(() => res.end('Rendered from the API'), 2000)
@@ -81,9 +104,9 @@ test('the capture Definition returns a JPEG and the page text', { skip, timeout:
   assert.match(shot.pageText, /We use cookies/)
 })
 
-test('the capture waits for a fetch that ends after load', { skip, timeout: 60_000 }, async (t) => {
+test('the capture waits for a fetch or a script that ends after load', { skip, timeout: 60_000 }, async (t) => {
   // `/slow-body-fetch` gets its headers at once and its body 2 s later.
-  for (const path of ['/slow-fetch', '/slow-body-fetch']) {
+  for (const path of ['/slow-fetch', '/slow-body-fetch', '/slow-script', '/chained-import']) {
     await t.test(path, async () => {
       const [error, shot] = await browser.run({ ...capture, network: 'any' }, { url: `${origin}${path}` })
       assert.equal(error, undefined)
@@ -109,9 +132,11 @@ test('the capture follows a redirect that starts after load', { skip, timeout: 6
   }
 })
 
-test('the capture of a page that keeps redirecting to itself ends within the settle cap', { skip, timeout: 90_000 }, async () => {
-  // The result does not matter here: an unbounded retry of the settle would hang the capture.
-  await browser.run({ ...capture, network: 'any' }, { url: `${origin}/redirect-loop` })
+test('the capture of a page that keeps redirecting to itself fails before the 30 s screenshot timeout', { skip, timeout: 60_000 }, async () => {
+  const start = Date.now()
+  const [error] = await browser.run({ ...capture, network: 'any' }, { url: `${origin}/redirect-loop` })
+  assert.ok(error)
+  assert.ok(Date.now() - start < 25_000)
 })
 
 test('the capture still throws when the connection drops before the document arrives', { skip, timeout: 60_000 }, async () => {
