@@ -1,7 +1,8 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { setupViteHubTest } from 'vite-hub/test'
-import { claimBudget, pruneBudgets, releaseBudget } from './store.ts'
+import { db } from './db/vitehub.ts'
+import { claimBudget, claimBudgets, pruneBudgets, releaseBudget, releaseBudgets } from './store.ts'
 
 setupViteHubTest()
 
@@ -58,4 +59,44 @@ test('pruneBudgets deletes only windows strictly before the cutoff', async () =>
   assert.equal(await claimBudget('t6-prune', 1, 3_600_000, w1), true)
   assert.equal(await claimBudget('t6-prune', 1, 3_600_000, w2), false)
   assert.equal(await claimBudget('t6-prune', 1, 3_600_000, w3), false)
+})
+
+test('claimBudgets atomically claims multiple budgets or leaves all untouched when any is spent', async (t) => {
+  const now = Date.UTC(2026, 11, 5, 15, 0)
+  const txSpy = t.mock.method(db, 'transaction')
+
+  // First budget spent while second has room -> returns first name, second stays untouched.
+  assert.equal(await claimBudget('t7-sub', 1, 3_600_000, now), true)
+  assert.equal(await claimBudgets([{ name: 't7-sub', limit: 1 }, { name: 't7-total', limit: 2 }], 3_600_000, now), 't7-sub')
+  assert.equal(await claimBudget('t7-total', 1, 3_600_000, now), true)
+
+  // Second budget spent while first has room -> returns second name, first stays untouched.
+  assert.equal(await claimBudget('t7-b', 1, 3_600_000, now), true)
+  assert.equal(await claimBudgets([{ name: 't7-a', limit: 1 }, { name: 't7-b', limit: 1 }], 3_600_000, now), 't7-b')
+  assert.equal(await claimBudget('t7-a', 1, 3_600_000, now), true)
+
+  // Both spent -> returns the first name in caller order.
+  assert.equal(await claimBudgets([{ name: 't7-a', limit: 1 }, { name: 't7-b', limit: 1 }], 3_600_000, now), 't7-a')
+
+  // Non-positive limits fail immediately without touching other budgets.
+  assert.equal(await claimBudgets([{ name: 't7-zero', limit: 0 }, { name: 't7-fresh', limit: 1 }], 3_600_000, now), 't7-zero')
+  assert.equal(await claimBudget('t7-fresh', 1, 3_600_000, now), true)
+
+  // Single-statement atomic path uses no explicit transaction.
+  assert.equal(txSpy.mock.callCount(), 0)
+})
+
+test('claimBudgets and releaseBudgets claim and release multiple budgets in one statement each', async (t) => {
+  const now = Date.UTC(2026, 11, 5, 16, 0)
+  const txSpy = t.mock.method(db, 'transaction')
+
+  assert.equal(await claimBudgets([{ name: 't8-a', limit: 1 }, { name: 't8-b', limit: 1 }], 3_600_000, now), null)
+  assert.equal(await claimBudgets([{ name: 't8-a', limit: 1 }, { name: 't8-b', limit: 1 }], 3_600_000, now), 't8-a')
+
+  // Extra releases clamp at zero.
+  await releaseBudgets(['t8-a', 't8-b'], 3_600_000, now)
+  await releaseBudgets(['t8-a', 't8-b'], 3_600_000, now)
+  assert.equal(await claimBudgets([{ name: 't8-a', limit: 1 }, { name: 't8-b', limit: 1 }], 3_600_000, now), null)
+  assert.equal(await claimBudgets([{ name: 't8-a', limit: 1 }, { name: 't8-b', limit: 1 }], 3_600_000, now), 't8-a')
+  assert.equal(txSpy.mock.callCount(), 0)
 })
