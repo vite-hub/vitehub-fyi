@@ -73,8 +73,11 @@ export async function captureScreenshot(url: string, domain: string, options: Ca
     if (isEgressBlocked(browserError)) return null
     throw new Error(`browser: ${message}`, { cause: browserError })
   }
-  const { result: vision } = await analyseImageDetailed(config.visionModel, shot.image, 'image/jpeg', { url, domain, kind: 'screenshot', pageText: shot.pageText })
-  if (!vision) throw new Error('vision: no verdict, screenshot not stored')
+  const { result: vision, finishReason } = await analyseImageDetailed(config.visionModel, shot.image, 'image/jpeg', { url, domain, kind: 'screenshot', pageText: shot.pageText })
+  if (!vision) {
+    if (finishReason === null) await release()
+    throw new Error('vision: no verdict, screenshot not stored')
+  }
   if (vision.safety !== 'safe' || vision.capture !== 'ok') return null
   const imageKey = `screenshots/${blobSegment(domain)}/${crypto.randomUUID()}.jpg`
   const [blobError] = await blob.put(imageKey, shot.image, { contentType: 'image/jpeg' })

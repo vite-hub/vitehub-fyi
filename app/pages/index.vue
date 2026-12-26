@@ -6,17 +6,13 @@ import { RelativeTime, RollNumber } from '@vite-hub/ui'
 
 const route = useRoute()
 const router = useRouter()
-const query = computed(() => ({
-  page: Number(route.query.page) || 1,
-  sort: route.query.sort === 'oldest' ? 'oldest' : 'latest',
-  q: typeof route.query.q === 'string' ? route.query.q : '',
-}))
+const query = computed(() => normalizeHitsQuery(route.query))
 const { data, status, refresh } = await useFetch('/api/hits', { query })
 const search = ref(query.value.q)
 
 watch(() => query.value.q, q => { search.value = q })
 watch(search, (text, _, onCleanup) => {
-  const q = text.trim()
+  const q = sanitizeSearchTerm(text)
   if (q === query.value.q) return
   const timer = setTimeout(() => {
     router.replace({ query: { ...route.query, q: q || undefined, page: undefined } })
