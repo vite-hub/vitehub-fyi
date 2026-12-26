@@ -13,6 +13,16 @@ export type SubmitResult = {
   scannedAt: number | null
 }
 
+export function parseSubmitUrl(raw: string): { domain: string } | { error: string } {
+  const normalised = normaliseUrl(raw)
+  if (!normalised) return { error: 'invalid url' }
+  const domain = normalised.hostname
+  if (shouldSkipDomain(domain) || shouldSkipDomain(normalised.registrable)) {
+    return { error: 'domain is on the global skip list' }
+  }
+  return { domain }
+}
+
 /** A URL or a bare hostname. The output `url` is the canonical domain to scan. */
 export const SubmitSchema = v.object({
   url: v.pipe(
@@ -21,17 +31,12 @@ export const SubmitSchema = v.object({
     v.nonEmpty('enter a domain or url first'),
     v.maxLength(512, 'url too long'),
     v.rawTransform(({ dataset, addIssue, NEVER }) => {
-      const normalised = normaliseUrl(dataset.value)
-      if (!normalised) {
-        addIssue({ message: 'invalid url' })
+      const parsed = parseSubmitUrl(dataset.value)
+      if ('error' in parsed) {
+        addIssue({ message: parsed.error })
         return NEVER
       }
-      const domain = normalised.hostname
-      if (shouldSkipDomain(domain) || shouldSkipDomain(normalised.registrable)) {
-        addIssue({ message: 'domain is on the global skip list' })
-        return NEVER
-      }
-      return domain
+      return parsed.domain
     }),
   ),
 })

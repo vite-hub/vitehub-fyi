@@ -17,3 +17,6 @@ export const config = {
   get visionModel() { return env().visionModel },
   get publicUrl() { return env().publicUrl.replace(/\/$/, '') },
 }
+
+// Cloudflare bills a Daemon for each second it is awake, so there a Schedule reads the feed.
+export const feedRunsOnSchedule = () => import.meta.preset?.startsWith('cloudflare') ?? false

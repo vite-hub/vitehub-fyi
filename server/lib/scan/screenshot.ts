@@ -3,9 +3,8 @@ import { useBrowser } from 'vite-hub/browser'
 import { config } from '../config.ts'
 import type { Db } from '../db/client.ts'
 import { db } from '../db/vitehub.ts'
-import { log } from '../log.ts'
 import { claimBudget, releaseBudget } from '../store.ts'
-import { analyseImageDetailed, type VisionResult } from '../vision/vision.ts'
+import type { VisionResult } from '../vision/vision.ts'
 import { isEgressBlocked } from './egress.ts'
 
 interface ScreenshotResult {
@@ -16,12 +15,6 @@ interface ScreenshotResult {
 /** The domain as one Blob path segment. */
 function blobSegment(domain: string): string {
   return domain.replace(/[^a-z0-9.-]/gi, '_')
-}
-
-/** Deletes a screenshot that no project points to. A failure only leaves an orphan, so it is logged. */
-export async function deleteImage(key: string): Promise<void> {
-  const [error] = await blob.delete(key)
-  if (error) log.warn(`[capture] could not delete ${key}: ${error.message}`)
 }
 
 interface CaptureOptions {
@@ -73,6 +66,7 @@ export async function captureScreenshot(url: string, domain: string, options: Ca
     if (isEgressBlocked(browserError)) return null
     throw new Error(`browser: ${message}`, { cause: browserError })
   }
+  const { analyseImageDetailed } = await import('../vision/vision.ts')
   const { result: vision } = await analyseImageDetailed(config.visionModel, shot.image, 'image/jpeg', { url, domain, kind: 'screenshot', pageText: shot.pageText })
   if (!vision) throw new Error('vision: no verdict, screenshot not stored')
   if (vision.safety !== 'safe' || vision.capture !== 'ok') return null
