@@ -6,8 +6,12 @@ import { RelativeTime, RollNumber } from '@vite-hub/ui'
 
 const route = useRoute()
 const router = useRouter()
+const cacheControl = useResponseHeader('cache-control')
 const query = computed(() => normalizeHitsQuery(route.query))
 const { data, status, refresh } = await useFetch('/api/hits', { query })
+if (import.meta.server && status.value === 'error') {
+  cacheControl.value = 'no-store'
+}
 const search = ref(query.value.q)
 
 watch(() => query.value.q, q => { search.value = q })
