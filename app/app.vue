@@ -1,31 +1,71 @@
 <script setup lang="ts">
 import { ArrowUpRight, CodeXml, Plus, X } from '@lucide/vue'
-import { Dialog, DialogBackdrop, DialogClose, DialogContent, DialogDescription, DialogTitle, DialogTrigger } from '@ui-sdk/vue/dialog'
 
-const SubmitFormLoading = defineComponent({
-  setup() {
-    return () => h('div', { class: 'submission-status', 'aria-busy': 'true' }, [
-      h(DialogTitle, null, () => 'Add your site'),
-      h(DialogDescription, null, () => 'Loading form…'),
-    ])
-  },
-})
+const dialogMounted = ref(false)
+const dialogOpen = ref(false)
+const dialogTrigger = useTemplateRef<HTMLButtonElement>('dialogTrigger')
 
-const SubmitFormError = defineComponent({
-  setup() {
-    return () => h('div', { class: 'submission-status' }, [
-      h(DialogTitle, null, () => 'Add your site'),
-      h(DialogDescription, { role: 'alert' }, () => 'Couldn’t load the form. Close and try again.'),
-    ])
-  },
-})
+function openDialog() {
+  dialogMounted.value = true
+  dialogOpen.value = true
+}
 
-const AsyncSubmitForm = defineAsyncComponent({
-  loader: () => import('./components/SubmitForm.vue'),
+function dismissFallback(reset = false) {
+  dialogOpen.value = false
+  if (reset) dialogMounted.value = false
+  dialogTrigger.value?.focus()
+}
+
+function onFallbackKeydown(event: KeyboardEvent) {
+  if (event.key === 'Escape' && dialogOpen.value) {
+    event.preventDefault()
+    dismissFallback(false)
+  }
+}
+
+function createDialogFallback(message: string, options: { busy?: boolean, alert?: boolean, resetOnClose?: boolean }) {
+  return defineComponent({
+    setup() {
+      onMounted(() => window.addEventListener('keydown', onFallbackKeydown))
+      onBeforeUnmount(() => window.removeEventListener('keydown', onFallbackKeydown))
+      return () => dialogOpen.value
+        ? [
+            h('div', { 'data-slot': 'dialog-backdrop', onClick: () => dismissFallback(options.resetOnClose) }),
+            h('div', {
+              'data-slot': 'dialog-content',
+              role: 'dialog',
+              'aria-modal': 'true',
+              'aria-labelledby': 'add-site-fallback-title',
+            }, [
+              h('div', [
+                h('div', { class: 'submission-status', 'aria-busy': options.busy ? 'true' : undefined }, [
+                  h('h2', { id: 'add-site-fallback-title', 'data-slot': 'dialog-title' }, 'Add your site'),
+                  h('p', { 'data-slot': 'dialog-description', role: options.alert ? 'alert' : undefined }, message),
+                ]),
+                h('button', {
+                  type: 'button',
+                  'data-slot': 'dialog-close',
+                  class: 'dismiss',
+                  'aria-label': 'Close dialog',
+                  onClick: () => dismissFallback(options.resetOnClose),
+                }, [h(X, { size: 18 })]),
+              ]),
+            ]),
+          ]
+        : null
+    },
+  })
+}
+
+const AddSiteDialogLoading = createDialogFallback('Loading form…', { busy: true })
+const AddSiteDialogError = createDialogFallback('Couldn’t load the form. Close and try again.', { alert: true, resetOnClose: true })
+
+const AsyncAddSiteDialog = defineAsyncComponent({
+  loader: () => import('./components/AddSiteDialog.vue'),
   delay: 0,
   suspensible: false,
-  loadingComponent: SubmitFormLoading,
-  errorComponent: SubmitFormError,
+  loadingComponent: AddSiteDialogLoading,
+  errorComponent: AddSiteDialogError,
 })
 </script>
 
@@ -40,16 +80,18 @@ const AsyncSubmitForm = defineAsyncComponent({
       <a class="template" href="https://github.com/vite-hub/vitehub-fyi/generate">
         <CodeXml :size="17" /> Use template
       </a>
-      <Dialog>
-        <DialogTrigger data-variant="solid"><Plus :size="16" /> Add site</DialogTrigger>
-        <DialogBackdrop />
-        <DialogContent>
-          <div>
-            <AsyncSubmitForm />
-            <DialogClose class="dismiss" aria-label="Close dialog"><X :size="18" /></DialogClose>
-          </div>
-        </DialogContent>
-      </Dialog>
+      <button
+        ref="dialogTrigger"
+        type="button"
+        data-slot="dialog-trigger"
+        data-variant="solid"
+        aria-haspopup="dialog"
+        :aria-expanded="dialogOpen"
+        @click="openDialog"
+      >
+        <Plus :size="16" /> Add site
+      </button>
+      <AsyncAddSiteDialog v-if="dialogMounted" v-model:open="dialogOpen" :trigger-el="dialogTrigger" />
     </header>
     <main>
       <div class="masthead">

@@ -1,8 +1,5 @@
 <script setup lang="ts">
 import { ArrowDownWideNarrow, ArrowUpNarrowWide, ArrowUpRight, ChevronLeft, ChevronRight, CodeXml, Search } from '@lucide/vue'
-import { Button } from '@ui-sdk/vue/button'
-import { Input } from '@ui-sdk/vue/input'
-import { RelativeTime, RollNumber } from '@vite-hub/ui'
 
 const route = useRoute()
 const router = useRouter()
@@ -13,6 +10,34 @@ if (import.meta.server && status.value === 'error') {
   cacheControl.value = 'no-store'
 }
 const search = ref(query.value.q)
+const now = useState('gallery-now', () => Date.now())
+const mounted = ref(false)
+
+let timer: ReturnType<typeof setInterval> | undefined
+const onVisibility = () => {
+  if (document.visibilityState !== 'hidden') now.value = Date.now()
+}
+
+onMounted(() => {
+  mounted.value = true
+  now.value = Date.now()
+  timer = setInterval(onVisibility, 30_000)
+  document.addEventListener('visibilitychange', onVisibility)
+})
+
+onBeforeUnmount(() => {
+  clearInterval(timer)
+  document.removeEventListener('visibilitychange', onVisibility)
+})
+
+const sites = computed(() => (data.value?.hits ?? []).map(site => ({
+  site,
+  time: formatRelativeTime(site.scannedAt, {
+    now: now.value,
+    style: 'short',
+    timeZone: mounted.value ? undefined : 'UTC',
+  }),
+})))
 
 watch(() => query.value.q, q => { search.value = q })
 watch(search, (text, _, onCleanup) => {
@@ -35,29 +60,29 @@ function toggleSort() {
     <div class="toolbar">
       <h2 id="gallery-title" aria-live="polite">
         {{ query.q ? 'Results' : 'All sites' }}
-        <RollNumber v-if="data" :value="data.total" />
+        <span v-if="data" data-slot="roll-number">{{ data.total }}</span>
       </h2>
       <label class="search">
         <Search :size="17" />
-        <Input v-model="search" type="search" aria-label="Search sites" placeholder="Search sites" maxlength="100" />
+        <input v-model="search" data-slot="input" type="search" aria-label="Search sites" placeholder="Search sites" maxlength="100">
       </label>
-      <Button class="sort" @click="toggleSort">
+      <button type="button" data-slot="button" class="sort" @click="toggleSort">
         <ArrowUpNarrowWide v-if="oldest" :size="16" />
         <ArrowDownWideNarrow v-else :size="16" />
         {{ oldest ? 'Oldest first' : 'Newest first' }}
-      </Button>
+      </button>
     </div>
 
     <div v-if="status === 'error'" class="notice" role="alert">
       <h2>Couldn’t load the gallery</h2>
-      <Button @click="refresh()">Try again</Button>
+      <button type="button" data-slot="button" @click="refresh()">Try again</button>
     </div>
     <ul v-else-if="!data" class="grid" aria-hidden="true">
       <li v-for="i in 6" :key="i" data-slot="skeleton" />
     </ul>
     <template v-else-if="data.hits.length">
       <ul class="grid">
-        <li v-for="(site, index) in data.hits" :key="site.domain">
+        <li v-for="({ site, time }, index) in sites" :key="site.domain">
           <a :href="`https://${site.domain}`" class="site" rel="ugc noreferrer" target="_blank">
             <HitImage :image="site.image" :domain="site.domain" :eager="index < 3" />
             <div class="caption">
@@ -66,7 +91,7 @@ function toggleSort() {
             </div>
             <div class="meta">
               <span>{{ site.title ? site.domain : site.siteCategory || 'Website' }}</span>
-              <RelativeTime :at="site.scannedAt" format="short" plain />
+              <time data-slot="relative-time" :data-mode="time?.mode" :datetime="time?.datetime">{{ time ? time.label : String(site.scannedAt) }}</time>
             </div>
           </a>
           <a

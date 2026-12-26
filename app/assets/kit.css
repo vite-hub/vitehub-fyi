@@ -1,0 +1,313 @@
+/* Minimal `@vite-hub/kit` layer covering only the slots used by vitehub.fyi:
+ * button, input, dialog (trigger, backdrop, viewport, content, title, description, close),
+ * plus base typography/link/code/focus rules and token aliases. */
+@layer ui-sdk {
+  :where(:root, :host) {
+    --ui-spacing: .25rem;
+    --ui-line-height: 1.5;
+  }
+
+  [data-slot][hidden]:not([hidden=until-found]) {
+    display: none;
+  }
+
+  [data-slot] {
+    box-sizing: border-box;
+  }
+
+  [data-slot][hidden=until-found] {
+    padding: 0;
+  }
+
+  [data-slot=dialog-content] {
+    line-height: var(--ui-line-height);
+  }
+
+  a {
+    color: var(--ui-foreground);
+    text-decoration: underline;
+    text-decoration-color: var(--ui-input);
+    text-underline-offset: .1875rem;
+  }
+
+  a:hover {
+    text-decoration-color: currentColor;
+  }
+
+  :where(a, button, input, select, textarea, label, summary, [data-slot]) {
+    touch-action: manipulation;
+    -webkit-tap-highlight-color: transparent;
+  }
+
+  :is(a, summary):focus-visible {
+    outline: var(--ui-ring-width, 4px) solid var(--ui-ring);
+    outline-offset: var(--ui-ring-offset, 0);
+  }
+
+  code {
+    padding: 1px calc(var(--ui-spacing) * 1);
+    border-radius: calc(var(--ui-radius) / 2);
+    background: var(--ui-muted);
+    font-family: var(--ui-font-mono);
+    font-size: .9em;
+  }
+
+  :where([data-slot]):focus-visible {
+    outline: var(--ui-ring-width, 4px) solid var(--ui-ring);
+    outline-offset: var(--ui-ring-offset, 0);
+  }
+
+  [data-slot] > svg {
+    flex-shrink: 0;
+    width: 1rem;
+    height: 1rem;
+  }
+
+  [data-slot=visually-hidden] {
+    clip-path: inset(50%);
+    white-space: nowrap;
+    width: 1px;
+    height: 1px;
+    margin: -1px;
+    position: absolute;
+    inset: 0;
+    overflow: hidden;
+  }
+
+  :is([data-slot=button], [data-slot=dialog-trigger], [data-slot=dialog-close]) {
+    justify-content: center;
+    align-items: center;
+    gap: calc(var(--ui-spacing) * 1.5);
+    height: calc(var(--ui-spacing) * 8);
+    padding-inline: calc(var(--ui-spacing) * 3);
+    border: 1px solid var(--ui-input);
+    border-radius: var(--ui-radius);
+    background: var(--ui-background);
+    color: var(--ui-foreground);
+    font: inherit;
+    font-size: var(--ui-font-size);
+    white-space: nowrap;
+    cursor: pointer;
+    user-select: none;
+    font-weight: 500;
+    display: inline-flex;
+  }
+
+  :is([data-slot=button], [data-slot=dialog-trigger], [data-slot=dialog-close]):hover:not([data-disabled]) {
+    background: var(--ui-muted);
+  }
+
+  :is([data-slot=button], [data-slot=dialog-trigger], [data-slot=dialog-close])[data-variant=solid] {
+    border-color: var(--ui-primary);
+    background: var(--ui-primary);
+    color: var(--ui-primary-foreground);
+  }
+
+  :is([data-slot=button], [data-slot=dialog-trigger], [data-slot=dialog-close])[data-variant=solid]:hover:not([data-disabled]) {
+    background: color-mix(in oklab, var(--ui-primary) 85%, var(--ui-background));
+  }
+
+  :is([data-slot=button], [data-slot=dialog-trigger], [data-slot=dialog-close])[data-disabled] {
+    opacity: .5;
+    cursor: not-allowed;
+  }
+
+  :is([data-slot=button], [data-slot=dialog-trigger], [data-slot=dialog-close])[aria-label]:has(> svg:only-child, > [data-slot$=-icon]:only-child) {
+    width: calc(var(--ui-spacing) * 8);
+    padding: 0;
+  }
+
+  [data-slot=input] {
+    width: 100%;
+    min-width: 0;
+    height: calc(var(--ui-spacing) * 8);
+    padding-inline: calc(var(--ui-spacing) * 2.5);
+    border: 1px solid var(--ui-input);
+    border-radius: var(--ui-radius);
+    background: var(--ui-background);
+    color: var(--ui-foreground);
+    font: inherit;
+    font-size: var(--ui-font-size);
+  }
+
+  [data-slot=input]::placeholder {
+    color: var(--ui-muted-foreground);
+  }
+
+  [data-slot=input]:focus-visible {
+    border-color: var(--ui-ring-border);
+  }
+
+  [data-slot=input][data-invalid] {
+    border-color: var(--ui-destructive);
+  }
+
+  [data-slot=input][data-disabled] {
+    opacity: .5;
+    cursor: not-allowed;
+  }
+
+  [data-slot=input][data-invalid]:focus-visible {
+    border-color: var(--ui-destructive);
+    outline-color: color-mix(in oklab, var(--ui-destructive) 20%, transparent);
+  }
+
+  [data-slot=dialog-backdrop] {
+    z-index: 50;
+    background: var(--ui-overlay);
+    border: 0;
+    width: auto;
+    height: auto;
+    margin: 0;
+    padding: 0;
+    position: fixed;
+    inset: 0;
+  }
+
+  [data-slot=dialog-content] {
+    z-index: 50;
+    gap: calc(var(--ui-spacing) * 4);
+    width: min(28rem, 100% - 2rem);
+    height: fit-content;
+    max-height: calc(100dvh - 2rem);
+    padding: calc(var(--ui-spacing) * 6);
+    overscroll-behavior: contain;
+    border: 1px solid var(--ui-border);
+    border-radius: var(--ui-radius-popup, calc(var(--ui-radius) * 1.5));
+    background: var(--ui-background);
+    box-shadow: var(--shadow-dialog);
+    color: var(--ui-foreground);
+    font-size: var(--ui-font-size);
+    outline: none;
+    flex-direction: column;
+    margin: auto;
+    display: flex;
+    position: fixed;
+    inset: 0;
+    overflow-y: auto;
+  }
+
+  [data-slot=dialog-content][data-presentation=sheet] {
+    border-end-end-radius: 0;
+    border-end-start-radius: 0;
+    margin-block: 0;
+    inset: auto;
+  }
+
+  [data-slot=dialog-viewport][data-presentation=dialog] {
+    z-index: 50;
+    overscroll-behavior: contain;
+    background: 0 0;
+    border: 0;
+    width: auto;
+    max-width: none;
+    height: auto;
+    max-height: none;
+    margin: 0;
+    padding: 1rem;
+    display: flex;
+    position: fixed;
+    inset: 0;
+    overflow-y: auto;
+  }
+
+  [data-slot=dialog-viewport][data-presentation=dialog] [data-slot=dialog-content][data-viewport] {
+    flex: none;
+    max-height: none;
+    position: static;
+    overflow-y: visible;
+  }
+
+  [data-slot=dialog-title] {
+    font-size: calc(var(--ui-font-size) + .125rem);
+    margin: 0;
+    font-weight: 600;
+  }
+
+  [data-slot=dialog-description] {
+    margin: calc(var(--ui-spacing) * -2) 0 0;
+    color: var(--ui-muted-foreground);
+  }
+
+  :where(button[data-slot]) {
+    transition: filter 0s linear .3s;
+  }
+
+  [data-slot][data-pending] {
+    filter: opacity(.6);
+    cursor: progress;
+    transition-delay: .15s;
+  }
+
+  @media (pointer: coarse) {
+    input:not([type=checkbox], [type=radio], [type=range], [type=file]):is([data-slot], [data-slot] *) {
+      font-size: max(1rem, var(--ui-font-size));
+    }
+
+    :where(button[data-slot]) {
+      position: relative;
+    }
+
+    button[data-slot]::after {
+      content: "";
+      position: absolute;
+      inset-block: min(0px, 50% - 1.375rem);
+      inset-inline: 0;
+    }
+  }
+
+  [data-slot=input]:focus-visible {
+    border-color: var(--ring);
+    box-shadow: 0 0 0 1px var(--ring);
+    outline: none;
+  }
+
+  [data-slot=dialog-content] {
+    box-shadow: var(--shadow-dialog);
+    border-width: 0;
+  }
+
+  [data-slot=dialog-content] > [data-slot=dialog-close][aria-label]:has(> svg:only-child) {
+    width: calc(var(--ui-spacing) * 7);
+    height: calc(var(--ui-spacing) * 7);
+    color: var(--ui-muted-foreground);
+    background: 0 0;
+    border-color: #0000;
+    position: absolute;
+    inset-block-start: calc(var(--ui-spacing) * 3);
+    inset-inline-end: calc(var(--ui-spacing) * 3);
+  }
+
+  [data-slot=dialog-content] > [data-slot=dialog-close][aria-label]:has(> svg:only-child):hover {
+    background: var(--ui-muted);
+    color: var(--ui-foreground);
+  }
+}
+
+:root, .dark, [data-theme=dark] {
+  --ui-background: var(--background);
+  --ui-foreground: var(--foreground);
+  --ui-muted: var(--muted);
+  --ui-muted-foreground: var(--muted-foreground);
+  --ui-border: var(--border);
+  --ui-input: var(--input);
+  --ui-primary: var(--primary);
+  --ui-primary-foreground: var(--primary-foreground);
+  --ui-destructive: var(--destructive);
+  --ui-ring: var(--ring);
+  --ui-ring-border: var(--ring);
+  --ui-ring-width: 2px;
+  --ui-ring-offset: 2px;
+  --ui-overlay: var(--overlay);
+  --ui-radius: calc(var(--radius) * 1.5);
+  --ui-radius-popup: calc(var(--radius) * 3);
+  --ui-font-size: .875rem;
+  --ui-font-sans: var(--font-sans);
+  --ui-font-mono: var(--font-mono);
+}
+
+:where(html) {
+  background: var(--background);
+  color: var(--foreground);
+  font-family: var(--font-sans);
+}
