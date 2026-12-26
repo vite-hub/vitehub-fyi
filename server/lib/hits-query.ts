@@ -7,8 +7,11 @@ export { HITS_MAX_PAGE, normalizeHitsQuery, parseHitsPage, type HitsSort }
 /** Seconds to cache canonical `/api/hits` responses in both the CDN and the Nitro function cache. */
 export const HITS_CACHE_MAX_AGE = 30
 
+/** Seconds a stale canonical response may be served while revalidating in the background. */
+export const HITS_CACHE_STALE_WHILE_REVALIDATE = 300
+
 /** What the CDN keeps a cacheable read API response for. */
-export const CDN_CACHE = `public, max-age=0, s-maxage=${HITS_CACHE_MAX_AGE}, stale-while-revalidate=300`
+export const CDN_CACHE = `public, max-age=0, s-maxage=${HITS_CACHE_MAX_AGE}, stale-while-revalidate=${HITS_CACHE_STALE_WHILE_REVALIDATE}`
 
 /**
  * Whether a `/api/hits` query names only parameters the handler reads, each in the form the
