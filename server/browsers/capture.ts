@@ -16,9 +16,12 @@ const CONSENT_HIDE_CSS = `
 
 // `waitUntil: 'networkidle'` never returns on a page that keeps a request open or sends one every few hundred
 // milliseconds (server-sent events, long polling, a beacon), and its timeout invalidates the page. So the capture
-// waits for `load`, then up to SETTLE_MAX_MS for fetches, XHRs and images to stay quiet for SETTLE_QUIET_MS.
+// waits for `load`, then up to SETTLE_MAX_MS for fetches, XHRs, images, scripts and styles to stay quiet for
+// SETTLE_QUIET_MS.
 const SETTLE_QUIET_MS = 500
 const SETTLE_MAX_MS = 4000
+// A screenshot of a page that keeps moving hangs for 30 s, so the capture fails after this many moves.
+const SETTLE_MAX_MOVES = 5
 
 /** Whether the browser rejected a page call because the page navigated away from the context that ran it. */
 function pageNavigated(error: unknown): boolean {
@@ -64,22 +67,35 @@ export default defineBrowser({
         this.addEventListener('loadend', done, { once: true })
         return nativeSend.call(this, body)
       }
+      // A single-page app adds a script or a link for each code chunk that it loads after `load`.
+      new MutationObserver((records) => {
+        for (const node of records.flatMap(record => Array.from(record.addedNodes))) {
+          if (!(node instanceof HTMLScriptElement && node.src) && !(node instanceof HTMLLinkElement && /^(stylesheet|modulepreload)$/.test(node.rel))) continue
+          if (document.readyState !== 'complete') continue
+          state.__pending++
+          node.addEventListener('load', done, { once: true })
+          node.addEventListener('error', done, { once: true })
+        }
+      }).observe(document, { childList: true, subtree: true })
     })
     await page.goto(input.url, { timeout: '30s' })
     // A script or a meta refresh can move the page during the wait, which destroys the page context and rejects
     // the evaluate. Settle again on the page that it landed on, inside the same cap, and let any other error through.
-    // A page that is still moving when the cap ends fails here, so the queue retries it, not after a 30 s screenshot.
     const deadline = Date.now() + SETTLE_MAX_MS
-    for (;;) {
+    for (let moves = 0; ;) {
       try {
         await page.evaluate(({ quiet, max }) => new Promise<void>((resolve) => {
           const start = Date.now()
           let quietSince = start
+          let loaded = 0
           const timer = setInterval(() => {
             const now = Date.now()
             const busy = Reflect.get(window, '__pending') > 0
               || Array.from(document.images).some(img => !img.complete && img.loading !== 'lazy')
-            if (busy) quietSince = now
+            // An `import()` shows up only here, when it ends.
+            const resources = performance.getEntriesByType('resource').length
+            if (busy || resources !== loaded) quietSince = now
+            loaded = resources
             if (now - quietSince >= quiet || now - start >= max) {
               clearInterval(timer)
               resolve()
@@ -89,7 +105,7 @@ export default defineBrowser({
         break
       }
       catch (error) {
-        if (!pageNavigated(error) || Date.now() >= deadline) throw error
+        if (!pageNavigated(error) || ++moves >= SETTLE_MAX_MOVES || Date.now() >= deadline) throw error
         await new Promise(resolve => setTimeout(resolve, 50))
       }
     }
