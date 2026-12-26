@@ -14,12 +14,12 @@ export default defineNuxtConfig({
   compatibilityDate: '2025-01-01',
   devtools: { enabled: false },
   css: ['~/assets/styles.css'],
-  modules: ['@nuxt/image', 'vite-hub/nuxt', 'vite-doctor/nuxt'],
-  image: {
-    // Every image is served through ViteHub Blob; setting the default provider avoids bundling the unused `/_ipx/**` server.
-    provider: 'vitehub',
-    // Photon only writes lossless WebP, about 3 times the size of the same JPEG. Sharp keeps its lossy WebP, which is smaller than JPEG.
-    ...(host === 'cloudflare' && { providers: { vitehub: { options: { modifiers: { format: 'jpeg' } } } } }),
+  modules: ['vite-hub/nuxt', 'vite-doctor/nuxt'],
+  runtimeConfig: {
+    public: {
+      // Photon only writes lossless WebP, about 3 times the size of the same JPEG. Sharp keeps its lossy WebP, which is smaller than JPEG.
+      imageFormat: host === 'cloudflare' ? 'jpeg' : '',
+    },
   },
   vitehub: {
     publicUrl: process.env.PUBLIC_URL,
