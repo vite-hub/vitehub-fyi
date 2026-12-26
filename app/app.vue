@@ -1,6 +1,32 @@
 <script setup lang="ts">
-import { ArrowUpRight, CodeXml, Plus } from '@lucide/vue'
-import { Dialog, DialogBackdrop, DialogContent, DialogTrigger } from '@ui-sdk/vue/dialog'
+import { ArrowUpRight, CodeXml, Plus, X } from '@lucide/vue'
+import { Dialog, DialogBackdrop, DialogClose, DialogContent, DialogDescription, DialogTitle, DialogTrigger } from '@ui-sdk/vue/dialog'
+
+const SubmitFormLoading = defineComponent({
+  setup() {
+    return () => h('div', { class: 'submission-status', 'aria-busy': 'true' }, [
+      h(DialogTitle, null, () => 'Add your site'),
+      h(DialogDescription, null, () => 'Loading form…'),
+    ])
+  },
+})
+
+const SubmitFormError = defineComponent({
+  setup() {
+    return () => h('div', { class: 'submission-status' }, [
+      h(DialogTitle, null, () => 'Add your site'),
+      h(DialogDescription, { role: 'alert' }, () => 'Couldn’t load the form. Close and try again.'),
+    ])
+  },
+})
+
+const AsyncSubmitForm = defineAsyncComponent({
+  loader: () => import('./components/SubmitForm.vue'),
+  delay: 0,
+  suspensible: false,
+  loadingComponent: SubmitFormLoading,
+  errorComponent: SubmitFormError,
+})
 </script>
 
 <template>
@@ -17,7 +43,12 @@ import { Dialog, DialogBackdrop, DialogContent, DialogTrigger } from '@ui-sdk/vu
       <Dialog>
         <DialogTrigger data-variant="solid"><Plus :size="16" /> Add site</DialogTrigger>
         <DialogBackdrop />
-        <DialogContent><SubmitForm /></DialogContent>
+        <DialogContent>
+          <div>
+            <AsyncSubmitForm />
+            <DialogClose class="dismiss" aria-label="Close dialog"><X :size="18" /></DialogClose>
+          </div>
+        </DialogContent>
       </Dialog>
     </header>
     <main>
@@ -36,12 +67,6 @@ import { Dialog, DialogBackdrop, DialogContent, DialogTrigger } from '@ui-sdk/vu
 </template>
 
 <style>
-@layer theme, base, kit, comark, components, utilities;
-@import '@fontsource-variable/geist/index.css';
-@import '@vite-hub/kit/styles/tokens.css';
-@import '@vite-hub/kit/styles/default.css' layer(kit);
-@import '@vite-hub/ui/styles/core.css';
-
 * { box-sizing: border-box; }
 body, h1, h2, p, ul { margin: 0; }
 body { line-height: 1.5; -webkit-font-smoothing: antialiased; }
@@ -68,6 +93,9 @@ main { flex: 1; }
 .masthead img { position: absolute; width: min(32%, 20rem); height: auto; right: 0; bottom: 2.75rem; pointer-events: none; }
 footer { margin-top: 4rem; border-top: 1px solid var(--border); padding-block: 1rem; justify-content: space-between; }
 footer strong { font-weight: 550; color: var(--foreground); }
+.submission-status { display: grid; gap: 1rem; }
+.submission-status [role="alert"] { color: var(--vh-text-error); }
+.dismiss { position: absolute; top: .65rem; right: .65rem; width: 44px; border: 0; background: none; }
 @media (max-width: 42rem) {
   header { gap: .75rem; min-height: 4.5rem; }
   .template svg, .masthead img { display: none; }

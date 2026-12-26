@@ -13,6 +13,7 @@ const description = 'Discover sites built with ViteHub and share your own projec
 export default defineNuxtConfig({
   compatibilityDate: '2025-01-01',
   devtools: { enabled: false },
+  css: ['~/assets/styles.css'],
   modules: ['@nuxt/image', 'vite-hub/nuxt', 'vite-doctor/nuxt'],
   image: {
     // Every image is served through ViteHub Blob; setting the default provider avoids bundling the unused `/_ipx/**` server.

@@ -21,6 +21,7 @@ const hue = computed(() => Array.from(domain).reduce((n, c) => (n * 31 + c.charC
       :alt="image.screenshotKey ? image.altText || '' : ''"
       sizes="640:92vw 641:46vw 929:380px"
       :loading="eager ? 'eager' : 'lazy'"
+      :fetchpriority="eager ? 'high' : undefined"
       decoding="async"
       @error="failed = true"
     />

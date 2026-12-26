@@ -2,7 +2,7 @@
 import { Button } from '@ui-sdk/vue/button'
 import { DialogClose, DialogDescription, DialogTitle } from '@ui-sdk/vue/dialog'
 import { Input } from '@ui-sdk/vue/input'
-import { Check, X } from '@lucide/vue'
+import { Check } from '@lucide/vue'
 import type submit from '~~/server/forms/submit'
 
 const { attrs, data, sent, errors, error, pending, clear } = useFormAction<typeof submit>('submit')
@@ -48,13 +48,11 @@ const message = computed(() => errors.value.url ?? (error.value?.issues.length ?
         </Button>
       </form>
     </template>
-    <DialogClose class="dismiss" aria-label="Close dialog"><X :size="18" /></DialogClose>
   </div>
 </template>
 
 <style scoped>
 .submission { display: grid; gap: 1rem; }
-.dismiss { position: absolute; top: .65rem; right: .65rem; width: 44px; border: 0; background: none; }
 form { display: grid; gap: .5rem; }
 label { font-weight: 550; }
 form button { margin-top: .75rem; }
