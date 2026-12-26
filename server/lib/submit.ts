@@ -2,7 +2,6 @@ import { useQueue, type QueueTransaction } from 'vite-hub/queue'
 import * as v from 'valibot'
 import { config } from './config.ts'
 import { db } from './db/vitehub.ts'
-import { normaliseUrl, shouldSkipDomain } from './domains.ts'
 import { claimBudget, releaseBudget } from './store.ts'
 
 export type SubmitResult = {
@@ -14,13 +13,15 @@ export type SubmitResult = {
 }
 
 /** A URL or a bare hostname. The output `url` is the canonical domain to scan. */
-export const SubmitSchema = v.object({
-  url: v.pipe(
+export const SubmitSchema = v.objectAsync({
+  url: v.pipeAsync(
     v.string(),
     v.trim(),
     v.nonEmpty('enter a domain or url first'),
     v.maxLength(512, 'url too long'),
-    v.rawTransform(({ dataset, addIssue, NEVER }) => {
+    // Defer loading `domains.ts` (and `tldts`'s Public Suffix List) until a submission is validated.
+    v.rawTransformAsync(async ({ dataset, addIssue, NEVER }) => {
+      const { normaliseUrl, shouldSkipDomain } = await import('./domains.ts')
       const normalised = normaliseUrl(dataset.value)
       if (!normalised) {
         addIssue({ message: 'invalid url' })

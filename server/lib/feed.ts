@@ -1,10 +1,9 @@
 import { useChannel } from 'vite-hub/channels/server'
-import { config } from './config.ts'
+import { config, feedRunsOnSchedule } from './config.ts'
 import { announcedProjects } from './extract.ts'
 import { queueProject } from './submit.ts'
 
-// Cloudflare bills a Daemon for each second it is awake, so there a Schedule reads the feed.
-export const feedRunsOnSchedule = () => import.meta.preset?.startsWith('cloudflare') ?? false
+export { feedRunsOnSchedule }
 
 const useBluesky = () => useChannel('bluesky')
 

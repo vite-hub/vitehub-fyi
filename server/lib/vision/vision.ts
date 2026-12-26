@@ -1,10 +1,7 @@
-import {
-  generateText,
-  NoObjectGeneratedError,
-  Output,
-  type FinishReason,
-  type LanguageModel,
-  type LanguageModelUsage,
+import type {
+  FinishReason,
+  LanguageModel,
+  LanguageModelUsage,
 } from 'ai'
 import { toStandardJsonSchema } from '@valibot/to-json-schema'
 import * as v from 'valibot'
@@ -119,6 +116,7 @@ export async function analyseImageDetailed(
 ): Promise<VisionAnalysis> {
   const modelId = typeof model === 'string' ? model : model.modelId
   const startedAt = Date.now()
+  const { generateText, NoObjectGeneratedError, Output } = await import('ai')
   try {
     const response = await generateText({
       model,

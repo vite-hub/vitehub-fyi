@@ -1,11 +1,18 @@
+import { blob } from 'vite-hub/blob'
 import type { QueueRetries } from 'vite-hub/queue'
 import { config } from './config.ts'
 import { db } from './db/vitehub.ts'
+import { log } from './log.ts'
 import { readDeclaration } from './scan/html.ts'
-import { captureScreenshot, deleteImage } from './scan/screenshot.ts'
 import { publishSubmission, type Submission } from './submit.ts'
 
 export const retries = { limit: 9, delay: '5s', backoff: 'exponential', maxDelay: '5m' } as const satisfies QueueRetries
+
+/** Deletes a screenshot that no project points to. A failure only leaves an orphan, so it is logged. */
+async function deleteImage(key: string): Promise<void> {
+  const [error] = await blob.delete(key)
+  if (error) log.warn(`[capture] could not delete ${key}: ${error.message}`)
+}
 
 async function current({ domain, submittedAt }: Submission, status: 'pending' | 'preview') {
   return db.one<{ screenshot_key: string | null }>(
@@ -36,6 +43,7 @@ export async function reviewProject(submission: Submission, publish = publishSub
 export async function previewProject(submission: Submission): Promise<void> {
   if (!await current(submission, 'preview')) return
   const { domain, submittedAt, source } = submission
+  const { captureScreenshot } = await import('./scan/screenshot.ts')
   const shot = await captureScreenshot(`https://${domain}/`, domain, { submitted: source === 'form' })
   const row = await db.one(`
     UPDATE fyi_projects SET status = $3, screenshot_key = $4, site_category = $5, alt_text = $6

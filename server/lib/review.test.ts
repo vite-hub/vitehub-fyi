@@ -94,7 +94,7 @@ test('a project without a safe verdict stays out of the gallery and Blob', async
 
 test('template projects can publish a domain without a model key', async () => {
   hub.setEnv({ AI_GATEWAY_API_KEY: '' })
-  const { url } = v.parse(SubmitSchema, { url: 'https://www.example.com/docs' })
+  const { url } = await v.parseAsync(SubmitSchema, { url: 'https://www.example.com/docs' })
   await queueProject(url, 'form')
   await reviewProject(job(0))
   const { hits } = await queryHits(page)

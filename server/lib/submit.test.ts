@@ -4,16 +4,16 @@ import * as v from 'valibot'
 import { sanitizeSearchTerm } from '#shared/utils/search-term'
 import { SubmitSchema } from './submit.ts'
 
-test('SubmitSchema normalizes trimmed URLs and bare hostnames', () => {
-  assert.deepEqual(v.parse(SubmitSchema, { url: '  https://WWW.Example.com/docs?ref=1  ' }), {
+test('SubmitSchema normalizes trimmed URLs and bare hostnames', async () => {
+  assert.deepEqual(await v.parseAsync(SubmitSchema, { url: '  https://WWW.Example.com/docs?ref=1  ' }), {
     url: 'www.example.com',
   })
-  assert.deepEqual(v.parse(SubmitSchema, { url: '  app.example.org/path  ' }), {
+  assert.deepEqual(await v.parseAsync(SubmitSchema, { url: '  app.example.org/path  ' }), {
     url: 'app.example.org',
   })
 })
 
-test('SubmitSchema rejects empty, oversized, invalid, and skip-listed inputs with clear messages', () => {
+test('SubmitSchema rejects empty, oversized, invalid, and skip-listed inputs with clear messages', async () => {
   const cases: Array<[string, string]> = [
     ['   ', 'enter a domain or url first'],
     [`https://example.com/${'a'.repeat(500)}`, 'url too long'],
@@ -25,7 +25,7 @@ test('SubmitSchema rejects empty, oversized, invalid, and skip-listed inputs wit
   ]
 
   for (const [input, message] of cases) {
-    const parsed = v.safeParse(SubmitSchema, { url: input })
+    const parsed = await v.safeParseAsync(SubmitSchema, { url: input })
     assert.equal(parsed.success, false, `expected failure for ${input}`)
     assert.equal(parsed.issues[0]?.message, message, `unexpected message for ${input}`)
   }
