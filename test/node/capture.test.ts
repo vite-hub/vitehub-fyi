@@ -27,6 +27,14 @@ const SLOW_SCRIPT_PAGE = `<!doctype html><html><head><title>App</title></head><b
 <script>addEventListener('load', () => document.body.append(Object.assign(document.createElement('script'), { src: '/slow-script.js' })))</script>
 </body></html>`
 
+// A page that renders after two `import()` calls in a row, 350 ms each.
+const CHAINED_IMPORT_PAGE = `<!doctype html><html><head><title>App</title></head><body><div id="app"></div>
+<script>addEventListener('load', async () => {
+  await import('/chunk.js?1')
+  await import('/chunk.js?2')
+  document.getElementById('app').textContent = 'Rendered from the API'
+})</script></body></html>`
+
 // A page that never goes network idle: server-sent events, a long poll and a beacon every 300 ms.
 const NEVER_IDLE_PAGE = `<!doctype html><html><head><title>Live</title></head><body><h1>Live dashboard</h1>
 <script>
@@ -51,6 +59,11 @@ const server = createServer((req, res) => {
   if (moving) return void res.end(moving)
   if (route === '/slow') return void setTimeout(() => res.end('Rendered from the API'), 2000)
   if (route === '/slow-script') return void res.end(SLOW_SCRIPT_PAGE)
+  if (route === '/chained-import') return void res.end(CHAINED_IMPORT_PAGE)
+  if (route.startsWith('/chunk.js')) {
+    res.setHeader('content-type', 'text/javascript')
+    return void setTimeout(() => res.end(), 350)
+  }
   if (route === '/slow-script.js') {
     res.setHeader('content-type', 'text/javascript')
     return void setTimeout(() => res.end(`document.getElementById('app').textContent = 'Rendered from the API'`), 2000)
@@ -93,7 +106,7 @@ test('the capture Definition returns a JPEG and the page text', { skip, timeout:
 
 test('the capture waits for a fetch or a script that ends after load', { skip, timeout: 60_000 }, async (t) => {
   // `/slow-body-fetch` gets its headers at once and its body 2 s later.
-  for (const path of ['/slow-fetch', '/slow-body-fetch', '/slow-script']) {
+  for (const path of ['/slow-fetch', '/slow-body-fetch', '/slow-script', '/chained-import']) {
     await t.test(path, async () => {
       const [error, shot] = await browser.run({ ...capture, network: 'any' }, { url: `${origin}${path}` })
       assert.equal(error, undefined)
