@@ -92,7 +92,8 @@ export default defineBrowser({
             const now = Date.now()
             const busy = Reflect.get(window, '__pending') > 0
               || Array.from(document.images).some(img => !img.complete && img.loading !== 'lazy')
-            // An `import()` shows up only here, when it ends.
+            // BrowserPage exposes no request-start events. A native import() without a preload
+            // link appears only on completion, so a slow import can outlast the quiet window.
             const resources = performance.getEntriesByType('resource').length
             if (busy || resources !== loaded) quietSince = now
             loaded = resources

@@ -15,8 +15,17 @@ const { captureScreenshot } = await import('./screenshot.ts')
 const SHOT = { image: new Uint8Array([0xFF, 0xD8, 0xFF]), pageText: 'Docs' }
 const VERDICT = { safety: 'safe', capture: 'ok', category: 'docs', altText: 'Docs page' }
 
+// Keep one PGlite instance for this file. Recreating it on every reset can crash
+// Node 24 while V8 frees compiled WebAssembly code.
+let previousRuns = 0
 beforeEach(async () => {
-  await hub.reset()
+  previousRuns = hub.browserRuns.length
+  const [error, listed] = await blob.list()
+  if (error) throw error
+  for (const item of listed.items) {
+    const [deleteError] = await blob.delete(item.pathname)
+    if (deleteError) throw deleteError
+  }
   await db.query('DELETE FROM budgets')
   hub.setBrowser('capture', () => SHOT)
   setVisionVerdict(VERDICT)
@@ -44,7 +53,7 @@ test('a capture that failed before the vision model read it throws and gives its
     await assert.rejects(captureScreenshot('https://a.example/', 'a.example'), /timeout/)
     await assert.rejects(captureScreenshot('https://b.example/', 'b.example', { submitted: true }), /timeout/)
     await assert.rejects(captureScreenshot('https://c.example/', 'c.example', { submitted: true }), /timeout/)
-    assert.equal(hub.browserRuns.length, 3)
+    assert.equal(hub.browserRuns.length - previousRuns, 3)
   }
   finally {
     delete process.env.MAX_VISION_PER_DAY
@@ -56,7 +65,7 @@ test('no screenshot is taken when no vision model can moderate it', async () => 
   process.env.AI_GATEWAY_API_KEY = ''
   try {
     assert.equal(await captureScreenshot('https://example.com/', 'example.com'), null)
-    assert.equal(hub.browserRuns.length, 0)
+    assert.equal(hub.browserRuns.length - previousRuns, 0)
   }
   finally {
     process.env.AI_GATEWAY_API_KEY = 'test'
@@ -69,7 +78,7 @@ test('submitted scans use only their share of the vision budget, and a spent bud
     await captureScreenshot('https://a.example/', 'a.example', { submitted: true })
     await assert.rejects(captureScreenshot('https://b.example/', 'b.example', { submitted: true }), /budget is spent/)
     await captureScreenshot('https://c.example/', 'c.example')
-    assert.equal(hub.browserRuns.length, 2)
+    assert.equal(hub.browserRuns.length - previousRuns, 2)
   }
   finally {
     delete process.env.MAX_SUBMIT_VISION_PER_DAY
@@ -84,12 +93,12 @@ test('a failed vision budget write leaves the submitted scan slot available', as
   await db.exec("ALTER TABLE budgets ADD CONSTRAINT block_vision CHECK (name <> 'vision')")
   try {
     await assert.rejects(capture(), /block_vision/)
-    assert.equal(hub.browserRuns.length, 0)
+    assert.equal(hub.browserRuns.length - previousRuns, 0)
   }
   finally {
     await db.exec('ALTER TABLE budgets DROP CONSTRAINT block_vision')
   }
 
   await capture()
-  assert.equal(hub.browserRuns.length, 1)
+  assert.equal(hub.browserRuns.length - previousRuns, 1)
 })
