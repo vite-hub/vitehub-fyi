@@ -527,6 +527,77 @@ test('failed background revalidation leaves existing cached entry intact', async
   assert.equal(await stored?.text(), '<html>good-v1</html>')
 })
 
+test('200 text/html with Cache-Control: no-store keeps no-store, is not cached, and preserves good HTML on SWR refresh', async () => {
+  const ssrErrorFallback = () => htmlResponse('<html>Couldn’t load the gallery</html>', {
+    status: 200,
+    headers: { 'cache-control': 'no-store' },
+  })
+
+  // Without caches.default, no-store is preserved instead of being overwritten with CDN_CACHE.
+  const withoutCache = await handleEdgeCache({
+    url: new URL('https://fyi.vitehub.dev/'),
+    method: 'GET',
+    fetchOrigin: async () => ssrErrorFallback(),
+  })
+  assert.ok(withoutCache)
+  assert.equal(withoutCache.status, 200)
+  assert.equal(withoutCache.headers.get('cache-control'), 'no-store')
+  assert.equal(withoutCache.headers.get(EDGE_CACHE_STATUS_HEADER), null)
+  assert.equal(await withoutCache.text(), '<html>Couldn’t load the gallery</html>')
+
+  // Cold miss with caches.default does not cache and preserves Cache-Control: no-store.
+  const cache = new MockEdgeCache()
+  const bg = createWaitUntil()
+  let now = 1_700_000_000_000
+
+  const coldError = await handleEdgeCache({
+    url: new URL('https://fyi.vitehub.dev/'),
+    method: 'GET',
+    cache,
+    waitUntil: bg.waitUntil,
+    now: () => now,
+    fetchOrigin: async () => ssrErrorFallback(),
+  })
+  await bg.flush()
+  assert.ok(coldError)
+  assert.equal(coldError.status, 200)
+  assert.equal(coldError.headers.get('cache-control'), 'no-store')
+  assert.equal(coldError.headers.get(EDGE_CACHE_STATUS_HEADER), null)
+  assert.equal(cache.entries.size, 0)
+  assert.equal(cache.putCalls, 0)
+
+  // Seed a good HTML entry, then revalidate with a 200 text/html no-store fallback.
+  const seeded = await handleEdgeCache({
+    url: new URL('https://fyi.vitehub.dev/'),
+    method: 'GET',
+    cache,
+    waitUntil: bg.waitUntil,
+    now: () => now,
+    fetchOrigin: async () => htmlResponse('<html>good-gallery</html>'),
+  })
+  await bg.flush()
+  assert.equal(await seeded?.text(), '<html>good-gallery</html>')
+  assert.equal(cache.putCalls, 1)
+
+  now += 45_000
+  const stale = await handleEdgeCache({
+    url: new URL('https://fyi.vitehub.dev/'),
+    method: 'GET',
+    cache,
+    waitUntil: bg.waitUntil,
+    now: () => now,
+    fetchOrigin: async () => htmlResponse('<html>unexpected</html>'),
+    revalidate: async () => ssrErrorFallback(),
+  })
+  assert.equal(stale?.headers.get(EDGE_CACHE_STATUS_HEADER), 'stale')
+  assert.equal(await stale?.text(), '<html>good-gallery</html>')
+  await bg.flush()
+
+  assert.equal(cache.putCalls, 1)
+  const stored = await cache.match('https://fyi.vitehub.dev/?page=1&sort=latest')
+  assert.equal(await stored?.text(), '<html>good-gallery</html>')
+})
+
 test('getDefaultEdgeCache returns caches.default when available and undefined otherwise', () => {
   const original = (globalThis as { caches?: unknown }).caches
   try {
