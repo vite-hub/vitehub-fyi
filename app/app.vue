@@ -17,7 +17,7 @@ import { Dialog, DialogBackdrop, DialogContent, DialogTrigger } from '@ui-sdk/vu
       <Dialog>
         <DialogTrigger data-variant="solid"><Plus :size="16" /> Add site</DialogTrigger>
         <DialogBackdrop />
-        <DialogContent><SubmitForm /></DialogContent>
+        <DialogContent><LazySubmitForm /></DialogContent>
       </Dialog>
     </header>
     <main>
@@ -36,12 +36,6 @@ import { Dialog, DialogBackdrop, DialogContent, DialogTrigger } from '@ui-sdk/vu
 </template>
 
 <style>
-@layer theme, base, kit, comark, components, utilities;
-@import '@fontsource-variable/geist/index.css';
-@import '@vite-hub/kit/styles/tokens.css';
-@import '@vite-hub/kit/styles/default.css' layer(kit);
-@import '@vite-hub/ui/styles/core.css';
-
 * { box-sizing: border-box; }
 body, h1, h2, p, ul { margin: 0; }
 body { line-height: 1.5; -webkit-font-smoothing: antialiased; }

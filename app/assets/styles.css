@@ -1,0 +1,10 @@
+@layer theme, base, kit, comark, components, utilities;
+@import '@fontsource-variable/geist/index.css';
+@import '@vite-hub/kit/styles/tokens.css';
+@import '@vite-hub/kit/styles/default.css' layer(kit);
+
+@layer components {
+  [data-slot='relative-time'] {
+    font-variant-numeric: tabular-nums;
+  }
+}
