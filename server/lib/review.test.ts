@@ -120,12 +120,8 @@ test('two first submissions for the same project spend one review slot', async (
   hub.setEnv({ MAX_DETECTS_PER_HOUR: '2' })
   await queueProject('one.com', 'form')
 
-  // Simulate the second submission seeing no project before the first one committed.
-  const transaction = db.transaction.bind(db)
-  t.mock.method(db, 'transaction', (run: Parameters<typeof db.transaction>[0]) => transaction(async (tx) => {
-    t.mock.method(tx, 'one', async () => undefined, { times: 1 })
-    return run(tx)
-  }), { times: 1 })
+  // Simulate the second submission missing the fast-path read before the first one committed.
+  t.mock.method(db, 'one', async () => undefined, { times: 1 })
   assert.equal((await queueProject('one.com', 'form')).status, 'queued')
   assert.equal(hub.jobs.length, 1)
   assert.equal((await queueProject('two.com', 'form')).status, 'queued')

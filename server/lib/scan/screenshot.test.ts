@@ -154,3 +154,42 @@ test('completed vision responses keep the budget spent even when unusable or rej
   await assert.rejects(captureScreenshot('https://fourth.example/', 'fourth.example', { submitted: true }), /budget is spent/)
   assert.equal(hub.browserRuns.length, 3)
 })
+
+test('vision-submit vs vision exhaustion reports the exact error message and does not leak vision-submit when vision is full', async (t) => {
+  process.env.MAX_VISION_PER_DAY = '1'
+  process.env.MAX_SUBMIT_VISION_PER_DAY = '1'
+  t.after(() => {
+    delete process.env.MAX_VISION_PER_DAY
+    delete process.env.MAX_SUBMIT_VISION_PER_DAY
+  })
+
+  // Spend the total daily vision budget with a non-submitted scan; vision-submit still has room.
+  await captureScreenshot('https://firehose.example/', 'firehose.example')
+  await assert.rejects(
+    captureScreenshot('https://submit-blocked.example/', 'submit-blocked.example', { submitted: true }),
+    /vision: today's budget is spent/,
+  )
+  assert.equal(hub.browserRuns.length, 1)
+
+  // Verify vision-submit was never incremented when vision was full.
+  const submitBudget = await db.one<{ used: number }>(`SELECT used FROM budgets WHERE name = 'vision-submit'`)
+  assert.equal(submitBudget?.used ?? 0, 0)
+
+  // Raise total vision budget; the preserved vision-submit slot must still succeed once, then report submit share spent.
+  process.env.MAX_VISION_PER_DAY = '3'
+  await captureScreenshot('https://submit-ok.example/', 'submit-ok.example', { submitted: true })
+  assert.equal(hub.browserRuns.length, 2)
+  await assert.rejects(
+    captureScreenshot('https://submit-second.example/', 'submit-second.example', { submitted: true }),
+    /vision: the submit share of today's budget is spent/,
+  )
+  assert.equal(hub.browserRuns.length, 2)
+})
+
+test('submitted claimVision uses one transaction and release needs none', async (t) => {
+  hub.setBrowser('capture', () => { throw new Error('timeout') })
+  const txSpy = t.mock.method(db, 'transaction')
+
+  await assert.rejects(captureScreenshot('https://a.example/', 'a.example', { submitted: true }), /timeout/)
+  assert.equal(txSpy.mock.callCount(), 1)
+})
