@@ -44,7 +44,6 @@
     "@vite-hub/queue": "0.12.0",
     "@vite-hub/rate-limit": "0.12.0",
     "@vite-hub/schedule": "0.12.0",
-    "@vite-hub/ui": "0.12.0",
     "ai": "^7.1.0",
     "consola": "^3.4.0",
     "drizzle-kit": "1.0.0-rc.6",
