@@ -1,8 +1,12 @@
 import { useNitroApp } from 'nitro/app'
 import { defineMiddleware, toResponse, type H3Event } from 'nitro/h3'
-import { getDefaultEdgeCache, handleEdgeCache, resolveCanonicalCacheTarget } from '../lib/edge-cache.ts'
+import {
+  getDefaultEdgeCache,
+  getRevalidatingCacheKeyUrl,
+  handleEdgeCache,
+  resolveCanonicalCacheTarget,
+} from '../lib/edge-cache.ts'
 
-const revalidatingRequests = new WeakSet<Request>()
 const inFlightRevalidations = new Map<string, Promise<void>>()
 
 function getWaitUntil(event: H3Event): ((promise: Promise<unknown>) => void) | undefined {
@@ -24,12 +28,8 @@ function getWaitUntil(event: H3Event): ((promise: Promise<unknown>) => void) | u
 }
 
 export default defineMiddleware(async (event, next) => {
-  if (revalidatingRequests.has(event.req)) {
-    return next()
-  }
-
   const target = resolveCanonicalCacheTarget(event.url, event.req.method)
-  if (!target) {
+  if (!target || getRevalidatingCacheKeyUrl() === target.cacheKeyUrl) {
     return next()
   }
 
@@ -54,7 +54,6 @@ export default defineMiddleware(async (event, next) => {
       if (event.runtime) {
         Reflect.set(req, 'runtime', event.runtime)
       }
-      revalidatingRequests.add(req)
       return useNitroApp().fetch(req)
     },
   })

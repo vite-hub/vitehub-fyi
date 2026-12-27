@@ -107,7 +107,7 @@ function toggleSort() {
         </li>
       </ul>
       <nav v-if="data.pageCount > 1" aria-label="Gallery pages">
-        <NuxtLink v-if="data.page > 1" :to="{ query: { ...route.query, page: data.page - 1 } }" rel="prev">
+        <NuxtLink v-if="data.page > 1" :to="{ query: { ...route.query, page: data.page > 2 ? data.page - 1 : undefined } }" rel="prev">
           <ChevronLeft :size="16" /> Back
         </NuxtLink>
         <span>Page {{ data.page }} of {{ data.pageCount }}</span>

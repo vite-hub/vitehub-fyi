@@ -138,21 +138,101 @@ function extractGithubRepo(html: string): string | null {
 
 const repository = v.object({ private: v.literal(false), homepage: v.string() })
 
+const GITHUB_CACHE_MAX_ENTRIES = 128
+const GITHUB_CACHE_TTL_MS = 10 * 60 * 1000
+const GITHUB_FALLBACK_BACKOFF_MS = 60 * 1000
+const GITHUB_MAX_BACKOFF_MS = 60 * 60 * 1000
+
+const githubRepoCache = new Map<string, { origin: string | null, expiresAt: number }>()
+let githubRateLimitedUntil = 0
+
+/** Clears isolate-local GitHub repository cache and rate-limit backoff state (for tests). */
+export function resetGithubRepoCache(): void {
+  githubRepoCache.clear()
+  githubRateLimitedUntil = 0
+}
+
+function getCachedHomepageOrigin(key: string, now: number): string | null | undefined {
+  const entry = githubRepoCache.get(key)
+  if (!entry) return undefined
+  if (now >= entry.expiresAt) {
+    githubRepoCache.delete(key)
+    return undefined
+  }
+  return entry.origin
+}
+
+function setCachedHomepageOrigin(key: string, origin: string | null, now: number): void {
+  githubRepoCache.delete(key)
+  if (githubRepoCache.size >= GITHUB_CACHE_MAX_ENTRIES) {
+    const oldest = githubRepoCache.keys().next().value
+    if (oldest !== undefined) githubRepoCache.delete(oldest)
+  }
+  githubRepoCache.set(key, { origin, expiresAt: now + GITHUB_CACHE_TTL_MS })
+}
+
+function updateGithubRateLimit(response: Response, now: number): void {
+  const remaining = response.headers.get('x-ratelimit-remaining')
+  const retryAfter = response.headers.get('retry-after')
+  if (remaining !== '0' && response.status !== 429 && !retryAfter) return
+
+  let until = 0
+  const reset = response.headers.get('x-ratelimit-reset')
+  if (reset) {
+    const resetSec = Number(reset)
+    if (Number.isFinite(resetSec) && resetSec * 1000 > now) until = resetSec * 1000
+  }
+  if (!until && retryAfter) {
+    const delaySec = Number(retryAfter)
+    if (Number.isFinite(delaySec) && delaySec > 0) until = now + delaySec * 1000
+  }
+  if (!until) until = now + GITHUB_FALLBACK_BACKOFF_MS
+
+  githubRateLimitedUntil = Math.max(githubRateLimitedUntil, Math.min(until, now + GITHUB_MAX_BACKOFF_MS))
+}
+
 async function publicRepository(html: string, domain: string) {
   const repo = extractGithubRepo(html)
   if (!repo) return null
+
+  const now = Date.now()
+  const cacheKey = repo.toLowerCase()
+  const cachedOrigin = getCachedHomepageOrigin(cacheKey, now)
+  if (cachedOrigin !== undefined) {
+    return cachedOrigin === `https://${domain}` ? repo : null
+  }
+  if (now < githubRateLimitedUntil) return null
+
+  const headers: Record<string, string> = {
+    accept: 'application/vnd.github+json',
+    'user-agent': 'vitehub.fyi',
+  }
+  const token = config.githubToken
+  if (token) headers.authorization = `Bearer ${token}`
+
   try {
     const response = await publicFetch(`https://api.github.com/repos/${repo}`, {
-      headers: { 'user-agent': 'vitehub.fyi' },
+      headers,
       redirect: 'manual',
       signal: AbortSignal.timeout(4000),
     })
+    updateGithubRateLimit(response, now)
     if (!response.ok) {
       await response.body?.cancel()
       return null
     }
     const result = v.safeParse(repository, await response.json())
-    if (result.success && new URL(result.output.homepage).origin === `https://${domain}`) return repo
+    let homepageOrigin: string | null = null
+    if (result.success) {
+      try {
+        homepageOrigin = new URL(result.output.homepage).origin
+      }
+      catch {
+        homepageOrigin = null
+      }
+    }
+    setCachedHomepageOrigin(cacheKey, homepageOrigin, now)
+    if (homepageOrigin === `https://${domain}`) return repo
   }
   catch {
     // A GitHub outage must not delay publication.

@@ -42,13 +42,13 @@ test('nuxt.config delegates host detection to vite-hub detectHost', async () => 
 
   const workersCi = await loadConfig({ WORKERS_CI: '1' }, 'workers-ci')
   assert.equal(workersCi.vitehub.database.migrateOnDeploy, true)
-  assert.deepEqual(workersCi.vitehub.blob.images, { transformer: 'photon' })
+  assert.equal('images' in workersCi.vitehub.blob, false)
   assert.deepEqual(workersCi.vitehub.cloudflare, { vars: true })
   assert.equal(workersCi.runtimeConfig.public.imageFormat, 'jpeg')
 
   const emptyHost = await loadConfig({ VITEHUB_HOST: '', NITRO_PRESET: 'cloudflare_module' }, 'empty-host')
   assert.equal(emptyHost.vitehub.database.migrateOnDeploy, true)
-  assert.deepEqual(emptyHost.vitehub.blob.images, { transformer: 'photon' })
+  assert.equal('images' in emptyHost.vitehub.blob, false)
 
   const serverPreset = await loadConfig({ SERVER_PRESET: 'cloudflare_module' }, 'server-preset')
   assert.deepEqual(serverPreset.vitehub.cloudflare, { vars: true })

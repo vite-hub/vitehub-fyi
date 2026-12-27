@@ -1,10 +1,18 @@
 import { test, afterEach } from 'node:test'
 import assert from 'node:assert/strict'
 import { performance } from 'node:perf_hooks'
-import { readDeclaration } from './html.ts'
+import { readDeclaration, resetGithubRepoCache } from './html.ts'
 
 const realFetch = globalThis.fetch
-afterEach(() => { globalThis.fetch = realFetch })
+const realDateNow = Date.now
+const realGithubToken = process.env.GITHUB_TOKEN
+afterEach(() => {
+  globalThis.fetch = realFetch
+  Date.now = realDateNow
+  if (realGithubToken === undefined) delete process.env.GITHUB_TOKEN
+  else process.env.GITHUB_TOKEN = realGithubToken
+  resetGithubRepoCache()
+})
 
 const HTML_HEADERS = { 'Content-Type': 'text/html; charset=utf-8', 'Built-With': 'ViteHub' }
 
@@ -104,4 +112,74 @@ test('non-OK GitHub API responses cancel their body stream', async () => {
     assert.deepEqual(await readDeclaration('example.com'), { title: null, githubRepo: null })
   }
   assert.equal(cancelled, 3)
+})
+
+test('GitHub API sends Accept and optional GITHUB_TOKEN and caches resolved repos', async () => {
+  process.env.GITHUB_TOKEN = 'ghp_test_token'
+  let githubCalls = 0
+  let seenAccept: string | null = null
+  let seenAuth: string | null = null
+
+  globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
+    const url = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url
+    if (url.startsWith('https://api.github.com/repos/')) {
+      githubCalls++
+      const headers = new Headers(init?.headers)
+      seenAccept = headers.get('accept')
+      seenAuth = headers.get('authorization')
+      return Response.json({ private: false, homepage: 'https://example.com/' })
+    }
+    return new Response('<a href="https://github.com/Acme/Docs">GitHub</a>', { headers: HTML_HEADERS })
+  }) as typeof fetch
+
+  assert.deepEqual(await readDeclaration('example.com'), { title: null, githubRepo: 'Acme/Docs' })
+  // Second scan of the same repo (even with different casing) hits the in-memory TTL cache.
+  assert.deepEqual(await readDeclaration('example.com'), { title: null, githubRepo: 'Acme/Docs' })
+  assert.deepEqual(await readDeclaration('other.com'), { title: null, githubRepo: null })
+  assert.equal(githubCalls, 1)
+  assert.equal(seenAccept, 'application/vnd.github+json')
+  assert.equal(seenAuth, 'Bearer ghp_test_token')
+})
+
+test('GitHub 403 rate-limit backoff short-circuits uncached lookups until reset and recovers afterwards', async () => {
+  let now = 1_700_000_000_000
+  Date.now = () => now
+  const resetAtSec = Math.floor((now + 120_000) / 1000)
+  let githubCalls = 0
+  let rateLimited = true
+
+  globalThis.fetch = (async (input: RequestInfo | URL) => {
+    const url = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url
+    if (url.startsWith('https://api.github.com/repos/')) {
+      githubCalls++
+      if (rateLimited) {
+        return new Response('{"message":"API rate limit exceeded"}', {
+          status: 403,
+          headers: {
+            'x-ratelimit-remaining': '0',
+            'x-ratelimit-reset': String(resetAtSec),
+          },
+        })
+      }
+      return Response.json({ private: false, homepage: 'https://recovered.com/' })
+    }
+    const host = new URL(url).hostname
+    const slug = host.split('.')[0]
+    return new Response(`<a href="https://github.com/acme/${slug}">GitHub</a>`, { headers: HTML_HEADERS })
+  }) as typeof fetch
+
+  // First call hits 403 rate-limit and records backoff until resetAtSec.
+  assert.deepEqual(await readDeclaration('first.com'), { title: null, githubRepo: null })
+  assert.equal(githubCalls, 1)
+
+  // Subsequent calls before reset short-circuit without hitting GitHub API.
+  assert.deepEqual(await readDeclaration('second.com'), { title: null, githubRepo: null })
+  assert.deepEqual(await readDeclaration('third.com'), { title: null, githubRepo: null })
+  assert.equal(githubCalls, 1)
+
+  // Once past x-ratelimit-reset, GitHub API lookups resume normally.
+  rateLimited = false
+  now = resetAtSec * 1000
+  assert.deepEqual(await readDeclaration('recovered.com'), { title: null, githubRepo: 'acme/recovered' })
+  assert.equal(githubCalls, 2)
 })

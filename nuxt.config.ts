@@ -48,8 +48,6 @@ export default defineNuxtConfig({
       serve: { access: 'public', headers: { 'Cache-Control': 'public, max-age=31536000, s-maxage=0, immutable' } },
       // The Vercel Blob store of this project is private. The serve route sends the objects.
       ...(host === 'vercel' && { driver: 'vercel' as const, access: 'private' as const }),
-      // Workers have no sharp, so Photon (WebAssembly) makes the `?w=` variants there.
-      ...(host === 'cloudflare' && { images: { transformer: 'photon' as const } }),
     },
     // Local Chromium on node, Browser Run on Cloudflare, BROWSER_CDP_URL on Vercel.
     browser: true,

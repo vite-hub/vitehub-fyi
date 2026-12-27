@@ -1,3 +1,4 @@
+import { AsyncLocalStorage } from 'node:async_hooks'
 import {
   CDN_CACHE,
   HITS_CACHE_MAX_AGE,
@@ -38,6 +39,16 @@ export interface EdgeCacheOptions {
 
 export const EDGE_CACHED_AT_HEADER = 'x-edge-cached-at'
 export const EDGE_CACHE_STATUS_HEADER = 'x-edge-cache'
+
+const revalidationScope = new AsyncLocalStorage<string>()
+
+export function isEdgeRevalidating(): boolean {
+  return revalidationScope.getStore() !== undefined
+}
+
+export function getRevalidatingCacheKeyUrl(): string | undefined {
+  return revalidationScope.getStore()
+}
 
 const NON_CACHEABLE_CONTROL_RE = /(?:^|,)\s*(?:private|no-store)(?:\s*=|\s*,|\s*$)/i
 
@@ -201,7 +212,7 @@ function triggerBackgroundRevalidation(params: {
 
   const job = (async () => {
     try {
-      const fresh = await params.revalidate(params.target.cacheKeyUrl)
+      const fresh = await revalidationScope.run(params.target.cacheKeyUrl, () => params.revalidate(params.target.cacheKeyUrl))
       if (!fresh) return
       if (!isCacheableResponse(params.target.pathname, fresh)) {
         await fresh.body?.cancel().catch(() => {})
@@ -241,7 +252,8 @@ export async function handleEdgeCache(options: EdgeCacheOptions): Promise<Respon
   const storageTtlSeconds = maxAgeSeconds + swrSeconds
   const cacheKey = new Request(target.cacheKeyUrl, { method: 'GET' })
 
-  const cached = await safeCacheMatch(cache, cacheKey)
+  const revalidating = isEdgeRevalidating()
+  const cached = revalidating ? undefined : await safeCacheMatch(cache, cacheKey)
   if (cached) {
     const ageSeconds = getCachedAgeSeconds(cached, now())
     if (ageSeconds !== undefined && ageSeconds <= maxAgeSeconds) {
@@ -271,7 +283,8 @@ export async function handleEdgeCache(options: EdgeCacheOptions): Promise<Respon
   if (target.method === 'GET') {
     const cacheEntry = buildEdgeCacheEntry(response.clone(), now(), storageTtlSeconds)
     const putPromise = safeCachePut(cache, cacheKey, cacheEntry)
-    if (options.waitUntil) options.waitUntil(putPromise)
+    if (revalidating) await putPromise
+    else if (options.waitUntil) options.waitUntil(putPromise)
     else void putPromise
   }
 
