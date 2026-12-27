@@ -10,55 +10,60 @@ function openDialog() {
   dialogOpen.value = true
 }
 
-function dismissFallback(reset = false) {
-  dialogOpen.value = false
-  if (reset) dialogMounted.value = false
-  dialogTrigger.value?.focus()
-}
-
-function onFallbackKeydown(event: KeyboardEvent) {
-  if (event.key === 'Escape' && dialogOpen.value) {
-    event.preventDefault()
-    dismissFallback(false)
-  }
-}
-
-function createDialogFallback(message: string, options: { busy?: boolean, alert?: boolean, resetOnClose?: boolean }) {
+function createDialogFallback(message: string, options: { busy?: boolean, alert?: boolean }) {
   return defineComponent({
+    inheritAttrs: false,
     setup() {
-      onMounted(() => window.addEventListener('keydown', onFallbackKeydown))
-      onBeforeUnmount(() => window.removeEventListener('keydown', onFallbackKeydown))
-      return () => dialogOpen.value
-        ? [
-            h('div', { 'data-slot': 'dialog-backdrop', onClick: () => dismissFallback(options.resetOnClose) }),
-            h('div', {
-              'data-slot': 'dialog-content',
-              role: 'dialog',
-              'aria-modal': 'true',
-              'aria-labelledby': 'add-site-fallback-title',
-            }, [
-              h('div', [
-                h('div', { class: 'submission-status', 'aria-busy': options.busy ? 'true' : undefined }, [
-                  h('h2', { id: 'add-site-fallback-title', 'data-slot': 'dialog-title' }, 'Add your site'),
-                  h('p', { 'data-slot': 'dialog-description', role: options.alert ? 'alert' : undefined }, message),
-                ]),
-                h('button', {
-                  type: 'button',
-                  'data-slot': 'dialog-close',
-                  class: 'dismiss',
-                  'aria-label': 'Close dialog',
-                  onClick: () => dismissFallback(options.resetOnClose),
-                }, [h(X, { size: 18 })]),
-              ]),
+      const modal = ref<HTMLDialogElement | null>(null)
+      onMounted(() => modal.value?.showModal())
+      onBeforeUnmount(() => modal.value?.close())
+
+      function dismiss() {
+        modal.value?.close()
+        dialogOpen.value = false
+        dialogMounted.value = false
+        dialogTrigger.value?.focus()
+      }
+
+      return () => h('dialog', {
+        ref: modal,
+        'data-slot': 'dialog-backdrop',
+        'aria-labelledby': 'add-site-fallback-title',
+        onCancel(event: Event) {
+          event.preventDefault()
+          dismiss()
+        },
+        onClick(event: MouseEvent) {
+          if (event.target === event.currentTarget) dismiss()
+        },
+        onKeydown(event: KeyboardEvent) {
+          // Close is the only tab stop in either fallback.
+          if (event.key === 'Tab') event.preventDefault()
+        },
+      }, [
+        h('div', { 'data-slot': 'dialog-content' }, [
+          h('div', [
+            h('div', { class: 'submission-status', 'aria-busy': options.busy ? 'true' : undefined }, [
+              h('h2', { id: 'add-site-fallback-title', 'data-slot': 'dialog-title' }, 'Add your site'),
+              h('p', { 'data-slot': 'dialog-description', role: options.alert ? 'alert' : undefined }, message),
             ]),
-          ]
-        : null
+            h('button', {
+              type: 'button',
+              'data-slot': 'dialog-close',
+              class: 'dismiss',
+              'aria-label': 'Close dialog',
+              autofocus: true,
+              onClick: dismiss,
+            }, [h(X, { size: 18 })]),
+          ]),
+        ]),
+      ])
     },
   })
 }
 
 const AddSiteDialogLoading = createDialogFallback('Loading form…', { busy: true })
-const AddSiteDialogError = createDialogFallback('Couldn’t load the form. Close and try again.', { alert: true, resetOnClose: true })
+const AddSiteDialogError = createDialogFallback('Couldn’t load the form. Close and try again.', { alert: true })
 
 const AsyncAddSiteDialog = defineAsyncComponent({
   loader: () => import('./components/AddSiteDialog.vue'),
@@ -135,6 +140,8 @@ main { flex: 1; }
 .masthead img { position: absolute; width: min(32%, 20rem); height: auto; right: 0; bottom: 2.75rem; pointer-events: none; }
 footer { margin-top: 4rem; border-top: 1px solid var(--border); padding-block: 1rem; justify-content: space-between; }
 footer strong { font-weight: 550; color: var(--foreground); }
+dialog[data-slot="dialog-backdrop"] { max-width: none; max-height: none; }
+dialog[data-slot="dialog-backdrop"]::backdrop { background: transparent; }
 .submission-status { display: grid; gap: 1rem; }
 .submission-status [role="alert"] { color: var(--vh-text-error); }
 .dismiss { position: absolute; top: .65rem; right: .65rem; width: 44px; border: 0; background: none; }
