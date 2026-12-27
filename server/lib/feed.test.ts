@@ -88,3 +88,18 @@ test('once busy, readFeed skips queue calls for remaining batches in the same ho
   assert.deepEqual(calls, ['one.com', 'four.com'])
   assert.equal(bluesky.read.length, 3)
 })
+
+test('a busy response crossing the hour leaves the new budget available', async () => {
+  let clock = 3_599_999
+  const calls: string[] = []
+  const bluesky = channel([
+    [post(10, '#BuiltWithViteHub https://one.com')],
+    [post(20, '#BuiltWithViteHub https://two.com')],
+  ])
+  await readFeed({ signal: new AbortController().signal }, bluesky, async (domain) => {
+    calls.push(domain)
+    clock++
+    return { domain, status: 'busy', scannedAt: null }
+  }, () => clock)
+  assert.deepEqual(calls, ['one.com', 'two.com'])
+})

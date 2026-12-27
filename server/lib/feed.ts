@@ -35,9 +35,10 @@ export async function readFeed(
     async onEvents(events) {
       if (now() >= busyUntil) {
         for (const domain of announcedProjects(events)) {
+          const queuedAt = now()
           const result = await queue(domain, 'bluesky')
           if (result.status === 'busy') {
-            busyUntil = budgetWindowStart(HOUR_MS, now()) + HOUR_MS
+            busyUntil = budgetWindowStart(HOUR_MS, queuedAt) + HOUR_MS
             break
           }
         }

@@ -183,3 +183,33 @@ test('GitHub 403 rate-limit backoff short-circuits uncached lookups until reset 
   assert.deepEqual(await readDeclaration('recovered.com'), { title: null, githubRepo: 'acme/recovered' })
   assert.equal(githubCalls, 2)
 })
+
+test('secondary GitHub limits expire after Retry-After when primary quota remains', async () => {
+  let now = 1_700_000_000_000
+  Date.now = () => now
+  let calls = 0
+  globalThis.fetch = (async (input: RequestInfo | URL) => {
+    const url = input instanceof Request ? input.url : String(input)
+    if (!url.startsWith('https://api.github.com/')) {
+      return new Response('<a href="https://github.com/acme/docs">GitHub</a>', { headers: HTML_HEADERS })
+    }
+    calls++
+    now += 1000
+    return new Response(null, {
+      status: 403,
+      headers: {
+        'retry-after': '60',
+        'x-ratelimit-remaining': '42',
+        'x-ratelimit-reset': String(now / 1000 + 2700),
+      },
+    })
+  }) as typeof fetch
+
+  await readDeclaration('example.com')
+  now += 59_999
+  await readDeclaration('example.com')
+  assert.equal(calls, 1)
+  now++
+  await readDeclaration('example.com')
+  assert.equal(calls, 2)
+})

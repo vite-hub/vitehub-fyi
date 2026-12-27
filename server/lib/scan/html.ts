@@ -178,7 +178,7 @@ function updateGithubRateLimit(response: Response, now: number): void {
 
   let until = 0
   const reset = response.headers.get('x-ratelimit-reset')
-  if (reset) {
+  if (remaining === '0' && reset) {
     const resetSec = Number(reset)
     if (Number.isFinite(resetSec) && resetSec * 1000 > now) until = resetSec * 1000
   }
@@ -216,7 +216,7 @@ async function publicRepository(html: string, domain: string) {
       redirect: 'manual',
       signal: AbortSignal.timeout(4000),
     })
-    updateGithubRateLimit(response, now)
+    updateGithubRateLimit(response, Date.now())
     if (!response.ok) {
       await response.body?.cancel()
       return null
