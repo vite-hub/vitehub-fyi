@@ -280,3 +280,9 @@ test('queryHits LIKE search escapes backslash, percent, and underscore and does 
   const nullTitleDomainMatch = await queryHits({ page: 1, sort: 'latest', q: 'notitle' })
   assert.deepEqual(nullTitleDomainMatch.hits.map(h => h.domain), ['notitle.example'])
 })
+
+test('queryHits uses database case folding for both the title and search pattern', async () => {
+  await db.query("INSERT INTO fyi_projects (domain, submitted_at, status, title) VALUES ('city.example', 1000, 'listed', 'İstanbul')")
+  const result = await queryHits({ page: 1, sort: 'latest', q: 'İstanbul' })
+  assert.deepEqual(result.hits.map(h => h.domain), ['city.example'])
+})

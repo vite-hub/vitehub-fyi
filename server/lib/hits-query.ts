@@ -42,7 +42,7 @@ type ListedPageRow = (HitRow & { total: number }) | { total: number, domain: nul
 const HIT_COLUMNS = 'domain, github_repo, submitted_at::float8 AS scanned_at, title, screenshot_key, alt_text, site_category'
 const PAGE_ROW_COLUMNS = 'domain, github_repo, submitted_at, title, screenshot_key, alt_text, site_category'
 const PROJECTED_PAGE_ROWS = 'page_rows.domain, page_rows.github_repo, page_rows.submitted_at::float8 AS scanned_at, page_rows.title, page_rows.screenshot_key, page_rows.alt_text, page_rows.site_category'
-const SEARCH_WHERE = `status = 'listed' AND (lower(domain) LIKE $1 ESCAPE '\\' OR lower(title) LIKE $1 ESCAPE '\\')`
+const SEARCH_WHERE = `status = 'listed' AND (lower(domain) LIKE lower($1) ESCAPE '\\' OR lower(title) LIKE lower($1) ESCAPE '\\')`
 
 function escapeLike(value: string): string {
   return value.replace(/[\\%_]/g, '\\$&')
@@ -97,7 +97,7 @@ export async function queryHits({ page, sort, q }: { page: number, sort: HitsSor
     }
   }
   else {
-    const pattern = `%${escapeLike(q.toLowerCase())}%`
+    const pattern = `%${escapeLike(q)}%`
     const searchRows = await db.query<HitRow & { total: number }>(`
       SELECT count(*) OVER()::int AS total, ${HIT_COLUMNS}
       FROM fyi_projects WHERE ${SEARCH_WHERE}

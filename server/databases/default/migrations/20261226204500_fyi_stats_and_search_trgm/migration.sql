@@ -4,9 +4,6 @@ CREATE TABLE fyi_stats (
   value integer NOT NULL
 );
 
-INSERT INTO fyi_stats (key, value)
-VALUES ('listed_count', (SELECT count(*)::int FROM fyi_projects WHERE status = 'listed'));
-
 CREATE OR REPLACE FUNCTION fyi_projects_sync_listed_count() RETURNS trigger AS $$
 DECLARE
   delta integer := 0;
@@ -41,15 +38,24 @@ BEGIN
 END;
 $$ LANGUAGE plpgsql;
 
-CREATE TRIGGER fyi_projects_listed_count_row_trg
-  AFTER INSERT OR UPDATE OF status OR DELETE ON fyi_projects
-  FOR EACH ROW
-  EXECUTE FUNCTION fyi_projects_sync_listed_count();
+-- Keep writers out between the count snapshot and trigger installation.
+DO $$
+BEGIN
+  LOCK TABLE fyi_projects IN SHARE ROW EXCLUSIVE MODE;
 
-CREATE TRIGGER fyi_projects_listed_count_truncate_trg
-  AFTER TRUNCATE ON fyi_projects
-  FOR EACH STATEMENT
-  EXECUTE FUNCTION fyi_projects_sync_listed_count();
+  INSERT INTO fyi_stats (key, value)
+  VALUES ('listed_count', (SELECT count(*)::int FROM fyi_projects WHERE status = 'listed'));
+
+  CREATE TRIGGER fyi_projects_listed_count_row_trg
+    AFTER INSERT OR UPDATE OF status OR DELETE ON fyi_projects
+    FOR EACH ROW
+    EXECUTE FUNCTION fyi_projects_sync_listed_count();
+
+  CREATE TRIGGER fyi_projects_listed_count_truncate_trg
+    AFTER TRUNCATE ON fyi_projects
+    FOR EACH STATEMENT
+    EXECUTE FUNCTION fyi_projects_sync_listed_count();
+END $$;
 
 -- Accelerate substring search on listed projects when the database provides pg_trgm.
 DO $$
