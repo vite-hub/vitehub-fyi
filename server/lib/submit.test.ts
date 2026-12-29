@@ -26,13 +26,13 @@ test('SubmitSchema normalizes trimmed URLs and bare hostnames', async () => {
 
 test('SubmitSchema rejects empty, oversized, invalid, and skip-listed inputs with clear messages', async () => {
   const cases: Array<[string, string]> = [
-    ['   ', 'enter a domain or url first'],
-    [`https://example.com/${'a'.repeat(500)}`, 'url too long'],
-    ['http://192.168.1.1', 'invalid url'],
-    ['ftp://example.com', 'invalid url'],
-    ['https://example.com:8080', 'invalid url'],
-    ['https://youtube.com/watch?v=1', 'domain is on the global skip list'],
-    ['https://m.youtube.com/watch?v=1', 'domain is on the global skip list'],
+    ['   ', 'Enter your site’s domain or URL.'],
+    [`https://example.com/${'a'.repeat(500)}`, 'Enter just the domain or a URL of 512 characters or fewer.'],
+    ['http://192.168.1.1', 'Enter a public site address like example.com.'],
+    ['ftp://example.com', 'Enter a public site address like example.com.'],
+    ['https://example.com:8080', 'Enter a public site address like example.com.'],
+    ['https://youtube.com/watch?v=1', 'We can’t list this domain. Enter the address of your own site.'],
+    ['https://m.youtube.com/watch?v=1', 'We can’t list this domain. Enter the address of your own site.'],
   ]
 
   for (const [input, message] of cases) {

@@ -17,19 +17,19 @@ export const SubmitSchema = v.objectAsync({
   url: v.pipeAsync(
     v.string(),
     v.trim(),
-    v.nonEmpty('enter a domain or url first'),
-    v.maxLength(512, 'url too long'),
+    v.nonEmpty('Enter your site’s domain or URL.'),
+    v.maxLength(512, 'Enter just the domain or a URL of 512 characters or fewer.'),
     // Defer loading `domains.ts` (and `tldts`'s Public Suffix List) until a submission is validated.
     v.rawTransformAsync(async ({ dataset, addIssue, NEVER }) => {
       const { normaliseUrl, shouldSkipDomain } = await import('./domains.ts')
       const normalised = normaliseUrl(dataset.value)
       if (!normalised) {
-        addIssue({ message: 'invalid url' })
+        addIssue({ message: 'Enter a public site address like example.com.' })
         return NEVER
       }
       const domain = normalised.hostname
       if (shouldSkipDomain(domain) || shouldSkipDomain(normalised.registrable)) {
-        addIssue({ message: 'domain is on the global skip list' })
+        addIssue({ message: 'We can’t list this domain. Enter the address of your own site.' })
         return NEVER
       }
       return domain
