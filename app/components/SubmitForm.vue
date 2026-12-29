@@ -19,6 +19,7 @@ function clearFeedback() {
 const message = computed(() => {
   if (errors.value.url) return errors.value.url
   if (data.value?.status === 'busy') return 'The review queue is full. Try again in an hour.'
+  if (data.value?.status === 'cooldown') return 'This site didn’t pass review. Try again one hour after the last submission.'
   if (data.value && !confirmed.value) return 'We couldn’t confirm the review status. Submit the same address again to check.'
   if (!error.value) return
   if (error.value.status === 0) return 'We couldn’t reach the server. Check your connection and try again.'

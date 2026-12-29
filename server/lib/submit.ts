@@ -7,7 +7,7 @@ import { budgetWindowStart } from './store.ts'
 export type SubmitResult = {
   domain: string
   /** `busy` means the detect budget of the hour is spent, and nothing was queued. */
-  status: 'queued' | 'recently-scanned' | 'busy'
+  status: 'queued' | 'recently-scanned' | 'busy' | 'cooldown'
   /** When the domain was last scanned, for `recently-scanned`. */
   scannedAt: number | null
 }
@@ -66,6 +66,7 @@ function shortCircuitProject(
   }
   // A worker can take up to 20 minutes to finish its retries. Also limit rejected submissions.
   if (current.status !== 'listed' && current.submitted_at > submittedAt - HOUR) {
+    if (current.status === 'rejected') return { domain, status: 'cooldown', scannedAt: null }
     return { domain, status: 'queued', scannedAt: null }
   }
   return null

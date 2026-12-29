@@ -63,11 +63,12 @@ test('queueProject uses a lock-free fast path without opening a transaction for 
     published.push(payload)
   }
 
-  // Seed one recently-scanned listed site and one in-flight pending site, and spend the hourly review budget.
+  // Seed recent listed, pending and rejected sites, and spend the hourly review budget.
   await db.query(
     `INSERT INTO fyi_projects (domain, submitted_at, status, title) VALUES
       ('listed.example', $1, 'listed', 'Listed Site'),
-      ('pending.example', $1, 'pending', NULL)`,
+      ('pending.example', $1, 'pending', NULL),
+      ('rejected.example', $1, 'rejected', NULL)`,
     [now],
   )
   assert.equal((await queueProject('seed.example', 'form', publish)).status, 'queued')
@@ -84,6 +85,7 @@ test('queueProject uses a lock-free fast path without opening a transaction for 
     status: 'queued',
     scannedAt: null,
   })
+  assert.equal((await queueProject('rejected.example', 'form', publish)).status, 'cooldown')
   assert.deepEqual(await queueProject('fresh-busy.example', 'form', publish), {
     domain: 'fresh-busy.example',
     status: 'busy',
