@@ -23,13 +23,20 @@ jobs:
           node-version: 24
           cache: pnpm
       - run: pnpm install --frozen-lockfile
-      - name: Install Chromium for capture tests
+      - name: Run Worker tests while Chromium installs
         run: |
-          pnpm exec playwright-core install --with-deps --no-shell chromium
+          pnpm exec playwright-core install --with-deps --no-shell chromium &
+          browser=$!
+          status=0
+          pnpm test:workerd || status=$?
+          wait "$browser" || status=$?
+          exit "$status"
+      - name: Locate Chromium for capture tests
+        run: |
           chromium_path=$(node -p "require('playwright-core').chromium.executablePath()")
           test -x "$chromium_path"
           echo "BROWSER_EXECUTABLE_PATH=$chromium_path" >> "$GITHUB_ENV"
-      - run: pnpm test
-      # `nuxt typecheck` runs `nuxt prepare` first, which writes the types.
+      - run: pnpm test:node
+      # The tests generate channel types. Nuxt then prepares the types Doctor reads.
       - run: pnpm test:types
       - run: pnpm check:doctor
