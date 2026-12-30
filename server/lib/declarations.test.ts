@@ -63,3 +63,15 @@ test('a second domain in plain text disqualifies a post with a facet or embed', 
     post({ text, embed: { external: { uri } } }),
   ]).size, 0)
 })
+
+test('repeated single links are parsed once per batch without hiding roundups', (t) => {
+  const calls = t.mock.method(URL.prototype, 'toString')
+  const announce = (urls: string) => post({ text: `#BuiltWithViteHub ${urls}` })
+  const one = announce('https://one.com')
+  const two = announce('https://two.com')
+  const roundup = announce('https://one.com https://three.com')
+  assert.deepEqual([...announcedProjects([one, two, one, two])], ['one.com', 'two.com'])
+  assert.equal(calls.mock.callCount(), 2)
+  assert.deepEqual([...announcedProjects([one, roundup])], ['one.com'])
+  assert.deepEqual([...announcedProjects([roundup, one])], ['one.com'])
+})

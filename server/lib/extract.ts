@@ -54,6 +54,7 @@ function rawRecordText(record: unknown): string | undefined {
 /** One shared project per announcement. Ignore link roundups and unrelated traffic. */
 export function announcedProjects(events: readonly { commit: { operation: string, record?: unknown } }[]): Set<string> {
   const projects = new Set<string>()
+  const singleLinks = new Set<string>()
   for (const { commit } of events) {
     if (commit.operation !== 'create') continue
     const rawText = rawRecordText(commit.record)
@@ -62,7 +63,14 @@ export function announcedProjects(events: readonly { commit: { operation: string
     if (!post.success || !post.output.text) continue
     const text = post.output.text.replace(URL_RE, ' ').trim()
     if (!TAG.test(text) && !DECLARATION.test(text)) continue
-    const domains = domainsFromUrls(extractUrls(post.output))
+    const urls = extractUrls(post.output)
+    // A roundup still needs every link, even when one already appeared on its own.
+    const url = urls.length === 1 ? urls[0] : undefined
+    if (url) {
+      if (singleLinks.has(url)) continue
+      singleLinks.add(url)
+    }
+    const domains = domainsFromUrls(urls)
     if (domains.size === 1) for (const domain of domains) projects.add(domain)
   }
   return projects
