@@ -37,6 +37,7 @@ jobs:
           test -x "$chromium_path"
           echo "BROWSER_EXECUTABLE_PATH=$chromium_path" >> "$GITHUB_ENV"
       - run: pnpm test:node
-      # The tests generate channel types. Nuxt then prepares the types Doctor reads.
+      # Build the Blob and Rate Limit plugins before typecheck refreshes Doctor’s manifest.
+      - run: pnpm build
       - run: pnpm test:types
       - run: pnpm check:doctor
