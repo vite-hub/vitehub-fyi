@@ -23,6 +23,8 @@ export default defineNuxtConfig({
   },
   vitehub: {
     publicUrl: process.env.PUBLIC_URL,
+    // The app loads its own small copy of the kit styles (app/assets/kit.css), so skip the full kit on every page.
+    ui: false,
     queue: true,
     channels: true,
     security: { headers: { 'Built-With': 'ViteHub' } },

@@ -13,7 +13,7 @@
 
 ## Share a site
 
-1. Serve the HTML homepage at its final HTTPS address with the response header `Built-With: ViteHub`. The gallery never needs a version. On ViteHub 0.12, set `security: { headers: { 'Built-With': 'ViteHub' } }` inside your ViteHub options.
+1. Serve the HTML homepage at its final HTTPS address with the response header `Built-With: ViteHub`. The gallery never needs a version. On ViteHub 0.19, set `security: { headers: { 'Built-With': 'ViteHub' } }` inside your ViteHub options.
 2. Share a public Bluesky post such as `Built with ViteHub! https://example.com` or `https://example.com #BuiltWithViteHub`. Include one project per post. You can also use **Add site** for a domain you own.
 3. Search the gallery by domain or title after review. If your homepage redirects, share its final hostname, including `www` when needed.
 

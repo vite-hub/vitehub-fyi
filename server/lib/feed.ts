@@ -9,7 +9,8 @@ const useBluesky = () => useChannel('bluesky')
 
 /**
  * Reads new Bluesky posts until `signal` aborts, or until the posts reach the time `until`.
- * The Channel keeps the cursor of each batch after `onEvents` resolves, so the next call continues there.
+ * The Channel saves its cursor when the feed stops and at most every 30 seconds before that, so after a crash
+ * `onEvents` can get the same posts again. `queueProject` ignores a domain that it queued recently.
  */
 export async function readFeed({ signal, until = Infinity }: { signal: AbortSignal, until?: number }, bluesky: Pick<ReturnType<typeof useBluesky>, 'firehose'> = useBluesky(), queue = queueProject) {
   const caughtUp = new AbortController()
