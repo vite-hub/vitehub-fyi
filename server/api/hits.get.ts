@@ -1,10 +1,12 @@
 import { defineCachedFunction } from 'nitro/cache'
 import { defineEventHandler, getQuery } from 'nuxt/server'
+import { isEdgeRevalidating } from '../lib/edge-cache.ts'
 import { CDN_CACHE, HITS_CACHE_MAX_AGE, isCanonicalHitsQuery, normalizeHitsQuery, queryHits } from '../lib/hits-query.ts'
 
 const cachedHits = defineCachedFunction(queryHits, {
   maxAge: HITS_CACHE_MAX_AGE,
   getKey: ({ page, sort }) => `fyi:${page}:${sort}`,
+  shouldInvalidateCache: () => isEdgeRevalidating(),
 })
 
 export default defineEventHandler((event) => {

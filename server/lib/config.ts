@@ -15,6 +15,7 @@ export const config = {
   /** The vision model reads screenshots only when the AI Gateway key is set. */
   get visionEnabled() { return env().aiGatewayApiKey !== undefined },
   get visionModel() { return env().visionModel },
+  get githubToken() { return env().githubToken?.unseal().trim() || undefined },
   get publicUrl() { return env().publicUrl.replace(/\/$/, '') },
 }
 

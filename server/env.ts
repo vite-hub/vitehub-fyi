@@ -8,6 +8,7 @@ export default defineEnv({
   prefix: false,
   server: {
     aiGatewayApiKey: env({ secret: true, optional: true, source: env.source('AI_GATEWAY_API_KEY') }),
+    githubToken: env({ secret: true, optional: true, source: env.source('GITHUB_TOKEN') }),
     visionModel: env({ default: 'google/gemini-3.5-flash-lite', source: env.source('VISION_MODEL') }),
     /** Most submissions in one hour, from the firehose and the submit form together. */
     maxDetectsPerHour: env.number({ default: 60, source: env.source('MAX_DETECTS_PER_HOUR') }),

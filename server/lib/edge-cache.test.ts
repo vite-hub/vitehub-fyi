@@ -5,8 +5,10 @@ import {
   EDGE_CACHED_AT_HEADER,
   EDGE_CACHE_STATUS_HEADER,
   getDefaultEdgeCache,
+  getRevalidatingCacheKeyUrl,
   handleEdgeCache,
   isCacheableResponse,
+  isEdgeRevalidating,
   resolveCanonicalCacheTarget,
   type EdgeCacheStorage,
 } from './edge-cache.ts'
@@ -610,4 +612,85 @@ test('getDefaultEdgeCache returns caches.default when available and undefined ot
   } finally {
     ;(globalThis as { caches?: unknown }).caches = original
   }
+})
+
+test('SWR revalidation of / bypasses stale /api/hits edge and memory caches and refreshes both synchronously', async () => {
+  const cache = new MockEdgeCache()
+  const bg = createWaitUntil()
+  const inFlight = new Map<string, Promise<void>>()
+  let now = 1_700_000_000_000
+  let dbVersion = 1
+  let apiOriginCalls = 0
+  let cachedHitsEntry: { at: number, value: { version: number } } | null = null
+
+  const app = new H3()
+  app.use(async (event, next) => {
+    const target = resolveCanonicalCacheTarget(event.url, event.req.method)
+    if (!target || getRevalidatingCacheKeyUrl() === target.cacheKeyUrl) {
+      return next()
+    }
+    const response = await handleEdgeCache({
+      url: event.url,
+      method: event.req.method,
+      cache,
+      waitUntil: bg.waitUntil,
+      inFlightRevalidations: inFlight,
+      now: () => now,
+      fetchOrigin: async () => toResponse(await next(), event, event.app?.config),
+      revalidate: async (cacheKeyUrl) => app.fetch(new Request(cacheKeyUrl, { method: 'GET' })),
+    })
+    return response ?? next()
+  })
+
+  app.get('/api/hits', (event) => {
+    event.res.headers.set('cache-control', CDN_CACHE)
+    if (!isEdgeRevalidating() && cachedHitsEntry && now - cachedHitsEntry.at < HITS_CACHE_MAX_AGE * 1000) {
+      return cachedHitsEntry.value
+    }
+    apiOriginCalls++
+    const fresh = { version: dbVersion }
+    cachedHitsEntry = { at: now, value: fresh }
+    return fresh
+  })
+
+  app.get('/', async () => {
+    // Mirrors Nuxt SSR internal $fetch('/api/hits'), which creates a fresh Request object.
+    const apiRes = await app.fetch(new Request('https://fyi.vitehub.dev/api/hits?page=1&sort=latest&q='))
+    const data = await apiRes.json() as { version: number }
+    return htmlResponse(`<html>v${data.version}</html>`)
+  })
+
+  assert.equal(isEdgeRevalidating(), false)
+
+  // Cold miss populates both / and /api/hits with v1.
+  const cold = await app.fetch(new Request('https://fyi.vitehub.dev/'))
+  assert.equal(cold.headers.get(EDGE_CACHE_STATUS_HEADER), 'miss')
+  assert.equal(await cold.text(), '<html>v1</html>')
+  await bg.flush()
+  assert.equal(apiOriginCalls, 1)
+
+  // Simulate in-memory cachedHits still warm at t=45s (populated at t=20s) while DB moves to v2.
+  cachedHitsEntry = { at: now + 20_000, value: { version: 1 } }
+  dbVersion = 2
+  now += 45_000
+
+  // Stale request to / serves v1 immediately and triggers background SWR revalidation.
+  const stale = await app.fetch(new Request('https://fyi.vitehub.dev/'))
+  assert.equal(stale.headers.get(EDGE_CACHE_STATUS_HEADER), 'stale')
+  assert.equal(await stale.text(), '<html>v1</html>')
+  await bg.flush()
+
+  assert.equal(isEdgeRevalidating(), false)
+  assert.equal(apiOriginCalls, 2)
+
+  // Both / and /api/hits in caches.default must now serve fresh v2 as cache hits.
+  now += 1_000
+  const refreshedRoot = await app.fetch(new Request('https://fyi.vitehub.dev/'))
+  assert.equal(refreshedRoot.headers.get(EDGE_CACHE_STATUS_HEADER), 'hit')
+  assert.equal(await refreshedRoot.text(), '<html>v2</html>')
+
+  const refreshedApi = await app.fetch(new Request('https://fyi.vitehub.dev/api/hits'))
+  assert.equal(refreshedApi.headers.get(EDGE_CACHE_STATUS_HEADER), 'hit')
+  assert.deepEqual(await refreshedApi.json(), { version: 2 })
+  assert.equal(apiOriginCalls, 2)
 })
