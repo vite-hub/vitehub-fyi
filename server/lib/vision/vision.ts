@@ -129,6 +129,7 @@ export async function analyseImageDetailed(
         ],
       }],
       output: Output.object({ schema: visionSchema }),
+      maxRetries: 0,
       timeout: REQUEST_TIMEOUT_MS,
     })
     const { finishReason, usage } = response
